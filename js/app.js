@@ -1889,12 +1889,28 @@ const PriceManager = {
   // Public read used on boot: no cookie, no auth.
   async loadPublic() {
     if (!apiEnabled()) return { ok: true, source: "local" };
-    const res = await ArkikApi.pricing();
-    if (res.ok) {
-      if (res.data) this.applyRemote(res.data);
-      return { ok: true, data: res.data };
+    try {
+      const res = await ArkikApi.pricing();
+      if (res && res.ok) {
+        if (res.data) this.applyRemote(res.data);
+        return { ok: true, data: res.data };
+      }
+      // 404 / 405 (servidor estático sin backend): fallback a seed prices.
+      if (res && (res.status === 404 || res.status === 405)) {
+        try { this._data = SEED_PRICES_V1(); this._remote = false; } catch (e) { /* noop */ }
+        if (typeof StorageEngine !== "undefined" && StorageEngine && typeof StorageEngine.onDataChange === "function") {
+          try { StorageEngine.onDataChange("prices"); } catch (e) { /* noop */ }
+        }
+      }
+      return { ok: true, source: "local" }; // connectivity never blocks the first paint
+    } catch (err) {
+      // Error de red o excepción aislada: fallback limpio, nunca rompe el render.
+      try { this._data = SEED_PRICES_V1(); this._remote = false; } catch (e) { /* noop */ }
+      if (typeof StorageEngine !== "undefined" && StorageEngine && typeof StorageEngine.onDataChange === "function") {
+        try { StorageEngine.onDataChange("prices"); } catch (e) { /* noop */ }
+      }
+      return { ok: true, source: "local" };
     }
-    return { ok: true, source: "local" }; // connectivity never blocks the first paint
   }
 };
 
@@ -1981,8 +1997,12 @@ const AvailabilityManager = {
       .then((res) => {
         this._pending = null;
         this._pendingKey = null;
-        if (!res.ok) return apiFailure(res);
-
+        if (!res.ok) {
+          // Servidor estático (404/405): sin backend, degradar a local sin error.
+          if (res.status === 404 || res.status === 405) return { ok: true, source: "local" };
+          return apiFailure(res);
+        }
+ 
         const data = res.data || {};
         const incoming = data.blocked && typeof data.blocked === "object" ? data.blocked : {};
         this._ensure();
@@ -2042,7 +2062,10 @@ const AvailabilityManager = {
     if (!apiEnabled() || !iso) return { ok: true, source: "local" };
     this._ensure();
     const res = await ArkikApi.availability({ date: iso });
-    if (!res.ok) return apiFailure(res);
+    if (!res.ok) {
+      if (res.status === 404 || res.status === 405) return { ok: true, source: "local" };
+      return apiFailure(res);
+    }
     const data = res.data || {};
     this._ensure();
     if (data.detail && typeof data.detail === "object") {
@@ -10313,6 +10336,8 @@ window.arkikCloudSyncStatus = () => CloudSync.status();
 const cart = new CartState();
 
 document.addEventListener("DOMContentLoaded", () => {
+  // Garantía: el catálogo se pinta siempre, aunque falle cualquier fetch inicial.
+  try { renderCatalog(CATALOG_SERVICES); } catch (e) { console.warn("[Arkik] renderCatalog:", e && (e.message || e)); }
   initApp();
 });
 
@@ -10442,13 +10467,13 @@ function initApp() {
   ModalController.closeAll();
   StorageEngine.init();
   // Sincronización multidispositivo: arranque sin bloquear el render.
-  CloudSync.init();
+  try { CloudSync.init(); } catch (e) { console.warn("[Arkik] CloudSync.init:", e && (e.message || e)); }
   // Guardia de rendimiento móvil: difiere renders de nube durante el scroll.
   PerfGuard.init();
   // Inicializar cache de assets (logo Base64) ANTES de renderizar vistas
   ArkikAssets.init().catch(() => { });
   normalizeSpaPath();
-  renderCatalog(CATALOG_SERVICES);
+  try { renderCatalog(CATALOG_SERVICES); } catch (e) { console.warn("[Arkik] renderCatalog:", e && (e.message || e)); }
   renderGalleryFilters();
   renderMediaGallery(StorageEngine.getGalleryItems(), "todos");
   setupEventListeners();
@@ -10460,8 +10485,8 @@ function initApp() {
   handleHashRoute();
   // Remote-first boot: la primera pintura sale del caché local y, en paralelo,
   // se revalidan precios y (si hay sesión) sesión/datos admin; CloudSync.init() ya ejecutó sync("boot").
-  PriceManager.loadPublic().catch(function () { });
-  AdminModule.restoreSession().catch(function () { });
+  try { PriceManager.loadPublic().catch(function () { }); } catch (e) { console.warn("[Arkik] PriceManager.loadPublic:", e && (e.message || e)); }
+  try { AdminModule.restoreSession().catch(function () { }); } catch (e) { console.warn("[Arkik] AdminModule.restoreSession:", e && (e.message || e)); }
   // Arranque diferido no bloqueante de motores Canvas + liberación de GPU en pagehide/beforeunload
   bindGpuLifecycleHooks();
   scheduleDeferredCanvasBoot();
