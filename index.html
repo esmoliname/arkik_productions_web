@@ -2606,8 +2606,23 @@
         <div>
           <label class="block text-gray-300 font-bold mb-1" for="admin-media-thumbnail">URL de Miniatura / Imagen
             *</label>
+          <div id="media-file-dropzone"
+            class="min-h-[48px] rounded-2xl border border-dashed border-purple-500/40 bg-white/[0.03] hover:bg-purple-500/10 hover:border-purple-400 px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-all">
+            <span class="text-gray-300 font-medium text-sm">📁 Subir foto desde dispositivo (JPG, PNG, WebP · Máx. 10 MB)</span>
+            <span id="media-upload-status"
+              class="text-[10px] font-bold text-purple-300 bg-purple-500/10 border border-purple-500/30 rounded-full px-2 py-0.5">Sin archivo</span>
+          </div>
+          <input type="file" id="admin-media-file-input"
+            accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" class="hidden">
+          <div id="admin-media-preview-box"
+            class="hidden w-full h-40 rounded-2xl overflow-hidden border border-white/10 bg-[#07040e] relative mt-2">
+            <img id="admin-media-preview-img" src="" alt="Vista previa" class="object-cover w-full h-full">
+            <button type="button" id="admin-media-remove-preview"
+              class="absolute top-2 right-2 px-2 py-1 rounded-lg bg-black/60 text-white text-[10px] font-bold border border-white/20 hover:bg-black/80">✕ Quitar foto</button>
+          </div>
           <input type="text" id="admin-media-thumbnail" required placeholder="https://images.unsplash.com/... o img/..."
-            class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm font-mono text-white">
+            class="glass-input w-full rounded-xl px-3.5 py-2.5 text-sm font-mono text-white mt-2">
+          <p id="admin-media-upload-hint" class="text-[10px] text-gray-500 mt-1"></p>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">

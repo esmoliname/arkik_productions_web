@@ -61,10 +61,118 @@ function stripTags(str) {
 function sanitizeUrl(url) {
   if (!url || typeof url !== "string") return "#";
   const trimmed = url.trim();
+  // Permitir Data URLs de imagen seguras (JPG/PNG/WebP) generadas por compresión canvas.
+  if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
   if (/^(https?:\/\/|\/|\.\/|img\/)/i.test(trimmed)) {
     return trimmed.replace(/"/g, "%22").replace(/'/g, "%27").replace(/</g, "%3C").replace(/>/g, "%3E");
   }
   return "#";
+}
+
+// ---- Subida segura de imágenes para el Gestor de Galería (Admin IT) ----
+function processSecureGalleryImage(file) {
+  const status = document.getElementById("media-upload-status");
+  const hint = document.getElementById("admin-media-upload-hint");
+  const previewBox = document.getElementById("admin-media-preview-box");
+  const previewImg = document.getElementById("admin-media-preview-img");
+  const thumbInput = document.getElementById("admin-media-thumbnail");
+  const setStatus = (msg) => { if (status) status.textContent = msg; };
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) {
+    if (typeof showToast === "function") showToast("La imagen supera el límite de 10 MB.", "error");
+    setStatus("Error");
+    return;
+  }
+  const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+  if (!allowedTypes.includes(String(file.type || "").toLowerCase())) {
+    if (typeof showToast === "function") showToast("Formato no permitido. Usa JPG, PNG o WebP.", "error");
+    setStatus("Error");
+    return;
+  }
+  const reader = new FileReader();
+  reader.onerror = () => {
+    if (typeof showToast === "function") showToast("No se pudo leer el archivo.", "error");
+    setStatus("Error");
+  };
+  reader.onload = (e) => {
+    let buffer;
+    try { buffer = e.target.result; } catch (err) { buffer = null; }
+    if (!buffer) return;
+    const bytes = new Uint8Array(buffer.slice(0, 12));
+    const isJpeg = bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF;
+    const isPng = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47;
+    const isWebp = bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+    if (!isJpeg && !isPng && !isWebp) {
+      if (typeof showToast === "function") showToast("El archivo no es una imagen válida (magic bytes).", "error");
+      setStatus("Error");
+      return;
+    }
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try { URL.revokeObjectURL(objectUrl); } catch (e) { /* noop */ }
+      const MAX_W = 1080;
+      let w = img.width || MAX_W;
+      let h = img.height || MAX_W;
+      if (w > MAX_W) {
+        h = Math.round((h * MAX_W) / w);
+        w = MAX_W;
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        if (typeof showToast === "function") showToast("Canvas no disponible.", "error");
+        setStatus("Error");
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      let dataUrl = "";
+      try {
+        const webp = canvas.toDataURL("image/webp", 0.82);
+        dataUrl = webp && webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/jpeg", 0.82);
+      } catch (e) {
+        dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+      }
+      if (previewImg) previewImg.src = dataUrl;
+      if (previewBox) previewBox.classList.remove("hidden");
+      if (thumbInput) {
+        thumbInput.value = "Imagen local lista (JPG optimizado)";
+        thumbInput.dataset.uploadedDataUrl = dataUrl;
+      }
+      if (hint) hint.textContent = "Imagen local lista (JPG optimizado)";
+      setStatus("Listo");
+    };
+    img.onerror = () => {
+      try { URL.revokeObjectURL(objectUrl); } catch (e) { /* noop */ }
+      if (typeof showToast === "function") showToast("No se pudo procesar la imagen.", "error");
+      setStatus("Error");
+    };
+    img.src = objectUrl;
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function clearAdminMediaPreview() {
+  const fileInput = document.getElementById("admin-media-file-input");
+  const thumbInput = document.getElementById("admin-media-thumbnail");
+  const previewBox = document.getElementById("admin-media-preview-box");
+  const previewImg = document.getElementById("admin-media-preview-img");
+  const status = document.getElementById("media-upload-status");
+  const hint = document.getElementById("admin-media-upload-hint");
+  if (fileInput) fileInput.value = "";
+  if (thumbInput) {
+    try { delete thumbInput.dataset.uploadedDataUrl; } catch (e) { thumbInput.dataset.uploadedDataUrl = ""; }
+    thumbInput.value = "";
+  }
+  if (previewImg) previewImg.src = "";
+  if (previewBox) previewBox.classList.add("hidden");
+  if (status) status.textContent = "Sin archivo";
+  if (hint) hint.textContent = "";
 }
 
 // Hash FNV-1a (32 bit) — SOLO para la firma de integridad de la sesión local
@@ -6153,7 +6261,16 @@ const AdminModule = {
         if (titleInput) titleInput.value = item.title || "";
         if (catInput) catInput.value = item.category || "instagram";
         if (typeInput) typeInput.value = item.type || "instagram";
-        if (thumbInput) thumbInput.value = item.thumbnail || "";
+        if (thumbInput) {
+          const thumb = item.thumbnail || "";
+          if (/^data:image\//i.test(thumb)) {
+            thumbInput.value = "Imagen local (JPG optimizado)";
+            thumbInput.dataset.uploadedDataUrl = thumb;
+          } else {
+            thumbInput.value = thumb;
+            try { delete thumbInput.dataset.uploadedDataUrl; } catch (e) { /* noop */ }
+          }
+        }
         if (embedInput) embedInput.value = item.embedUrl || "";
         if (directInput) directInput.value = item.directUrl || item.url || "";
         if (dateInput) dateInput.value = item.date || "";
@@ -6174,6 +6291,29 @@ const AdminModule = {
       if (captionInput) captionInput.value = "";
       if (modalTitle) modalTitle.textContent = "Añadir Nuevo Contenido";
     }
+
+    // Reset seguro de la subida local en cada apertura.
+    const fileInput = document.getElementById("admin-media-file-input");
+    if (fileInput) fileInput.value = "";
+    const previewBox = document.getElementById("admin-media-preview-box");
+    const previewImg = document.getElementById("admin-media-preview-img");
+    const status = document.getElementById("media-upload-status");
+    const hint = document.getElementById("admin-media-upload-hint");
+    if (previewImg) {
+      const t = (thumbInput && thumbInput.dataset.uploadedDataUrl) ? thumbInput.dataset.uploadedDataUrl : (thumbInput ? thumbInput.value.trim() : "");
+      if (t && t !== "Imagen local (JPG optimizado)" && !/^data:image\//i.test(t)) {
+        previewImg.src = sanitizeUrl(t);
+        if (previewBox) previewBox.classList.remove("hidden");
+      } else if (thumbInput && thumbInput.dataset.uploadedDataUrl) {
+        previewImg.src = thumbInput.dataset.uploadedDataUrl;
+        if (previewBox) previewBox.classList.remove("hidden");
+      } else {
+        previewImg.src = "";
+        if (previewBox) previewBox.classList.add("hidden");
+      }
+    }
+    if (status) status.textContent = thumbInput && thumbInput.dataset.uploadedDataUrl ? "Listo" : "Sin archivo";
+    if (hint) hint.textContent = thumbInput && thumbInput.dataset.uploadedDataUrl ? "Imagen local lista (JPG optimizado)" : "";
 
     modal.classList.remove("hidden");
     modal.classList.add("flex");
@@ -6202,7 +6342,20 @@ const AdminModule = {
     const captionInput = document.getElementById("admin-media-caption");
 
     const title = titleInput ? titleInput.value.trim() : "";
-    const thumbnail = thumbInput ? thumbInput.value.trim() : "";
+    let thumbnail = thumbInput
+      ? (thumbInput.dataset.uploadedDataUrl || thumbInput.value.trim())
+      : "";
+
+    const mediaType = typeInput ? typeInput.value : "instagram";
+    const embedUrl = embedInput ? embedInput.value.trim() : "";
+    const directUrl = directInput ? directInput.value.trim() : "";
+
+    // Portada automática para videos de YouTube si no se subió foto manual.
+    if (!thumbnail && mediaType === "video") {
+      const source = embedUrl || directUrl;
+      const m = String(source).match(/(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
+      if (m) thumbnail = `https://img.youtube.com/vi/${m[1]}/hqdefault.jpg`;
+    }
 
     if (!title || !thumbnail) {
       showToast("Título y URL de miniatura son obligatorios.", "error");
@@ -6212,11 +6365,11 @@ const AdminModule = {
     const payload = {
       title: sanitizeInput(title),
       category: catInput ? catInput.value : "instagram",
-      type: typeInput ? typeInput.value : "instagram",
+      type: mediaType,
       thumbnail: sanitizeUrl(thumbnail),
-      embedUrl: embedInput ? sanitizeUrl(embedInput.value.trim()) : "",
-      directUrl: directInput ? sanitizeUrl(directInput.value.trim()) : "https://www.instagram.com/kikeramirezcr",
-      url: directInput ? sanitizeUrl(directInput.value.trim()) : "https://www.instagram.com/kikeramirezcr",
+      embedUrl: embedInput ? sanitizeUrl(embedUrl) : "",
+      directUrl: directInput ? sanitizeUrl(directUrl) : "https://www.instagram.com/kikeramirezcr",
+      url: directInput ? sanitizeUrl(directUrl) : "https://www.instagram.com/kikeramirezcr",
       date: dateInput ? sanitizeInput(dateInput.value.trim()) : "2026",
       featured: featInput ? featInput.checked : false,
       caption: captionInput ? sanitizeInput(captionInput.value.trim()) : "",
@@ -6224,17 +6377,33 @@ const AdminModule = {
     };
 
     const editId = idInput ? idInput.value : "";
-    if (editId) {
-      StorageEngine.updateGalleryItem(editId, payload);
-      AuditLog.recordEvent("gallery", `Elemento actualizado (${sanitizeInput(title).slice(0, 60)}).`);
-      showToast("Elemento actualizado correctamente.", "success");
-    } else {
-      StorageEngine.addGalleryItem(payload);
-      AuditLog.recordEvent("gallery", `Nuevo elemento añadido (${sanitizeInput(title).slice(0, 60)}).`);
-      showToast("Nuevo elemento añadido a la galería.", "success");
+    try {
+      if (editId) {
+        StorageEngine.updateGalleryItem(editId, payload);
+        AuditLog.recordEvent("gallery", `Elemento actualizado (${sanitizeInput(title).slice(0, 60)}).`);
+        showToast("Elemento actualizado correctamente.", "success");
+      } else {
+        StorageEngine.addGalleryItem(payload);
+        AuditLog.recordEvent("gallery", `Nuevo elemento añadido (${sanitizeInput(title).slice(0, 60)}).`);
+        showToast("Nuevo elemento añadido a la galería.", "success");
+      }
+    } catch (err) {
+      const isQuota = err && (err.name === "QuotaExceededError" || err.code === 22 || err.code === 1014);
+      if (isQuota) {
+        showToast("Almacenamiento local lleno. Reduce el tamaño de la imagen.", "error");
+      } else {
+        showToast("No se pudo guardar el contenido. Intenta de nuevo.", "error");
+      }
+      return;
     }
 
     this.closeMediaModal();
+    if (typeof renderMediaGallery === "function") {
+      renderMediaGallery(StorageEngine.getGalleryItems(), typeof currentGalleryFilter !== "undefined" ? currentGalleryFilter : "todos");
+    }
+    if (typeof renderGalleryFilters === "function") {
+      renderGalleryFilters(typeof currentGalleryFilter !== "undefined" ? currentGalleryFilter : "todos");
+    }
     this.renderIT();
   },
 
@@ -11169,6 +11338,23 @@ function setupEventListeners() {
       // Permite volver a elegir el mismo archivo en el siguiente intento.
       e.target.value = "";
     });
+  }
+
+  // Gestor de Galería (Admin IT): subida segura de imágenes.
+  const mediaDropzone = document.getElementById("media-file-dropzone");
+  const mediaFileInput = document.getElementById("admin-media-file-input");
+  const mediaRemovePreview = document.getElementById("admin-media-remove-preview");
+  if (mediaDropzone && mediaFileInput) {
+    mediaDropzone.addEventListener("click", () => mediaFileInput.click());
+    mediaFileInput.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) processSecureGalleryImage(file);
+      // Permite volver a elegir el mismo archivo.
+      e.target.value = "";
+    });
+  }
+  if (mediaRemovePreview) {
+    mediaRemovePreview.addEventListener("click", () => clearAdminMediaPreview());
   }
 
   const nameInput = document.getElementById("client-name");
