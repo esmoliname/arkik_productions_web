@@ -4539,6 +4539,11 @@ const AdminModule = {
     if (sid) sid.textContent = ADMIN_SESSION.token ? ADMIN_SESSION.token.replace("ARK-", "") : "—";
     this.startInactivityTimer();
     this.startIntegrityMonitor();
+    if (this.role === "it") {
+      this.itTab = "prices";
+      this._telemetryStart = Date.now();
+      this._lastPingLabel = null;
+    }
     this.renderDashboard();
     if (typeof CloudSync !== "undefined") {
       if (CloudSync.refresh) CloudSync.refresh("admin_open").catch(function () { });
@@ -5764,9 +5769,10 @@ const AdminModule = {
   // ---- Rol Ingeniero de TI: Suite de Control Técnico (4 Pestañas Modulares) ----
 
   renderIT() {
-    this.renderITStatusChips();
-    this.renderITTabs();
     const tabs = ["prices", "gallery", "availability", "backup"];
+    if (!tabs.includes(this.itTab)) this.itTab = "prices";
+    try { this.renderITStatusChips(); } catch (err) { console.warn("[Arkik] renderITStatusChips:", err); }
+    try { this.renderITTabs(); } catch (err) { console.warn("[Arkik] renderITTabs:", err); }
     tabs.forEach(p => {
       const el = document.getElementById(`admin-it-${p}`);
       if (el) el.classList.toggle("hidden", p !== this.itTab);
@@ -5845,23 +5851,72 @@ const AdminModule = {
   },
 
   startITTelemetry() {
+    if (!this._telemetryStart) this._telemetryStart = Date.now();
+    const formatUptime = () => {
+      const s = Math.max(0, Math.floor((Date.now() - this._telemetryStart) / 1000));
+      const hh = String(Math.floor(s / 3600)).padStart(2, "0");
+      const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+      const ss = String(s % 60).padStart(2, "0");
+      return `${hh}:${mm}:${ss}`;
+    };
+    const paintTelemetry = () => {
+      const uptimeEl = document.getElementById("it-uptime-value");
+      if (uptimeEl) uptimeEl.textContent = formatUptime();
+      const pingEl = document.getElementById("it-ping-value");
+      if (pingEl) {
+        pingEl.textContent = this._lastPingLabel || `LOCAL · ${measureStorageLatency()}ms`;
+      }
+    };
+    const probeHealthPing = async () => {
+      const localLabel = `LOCAL · ${measureStorageLatency()}ms`;
+      if (typeof fetch !== "function" || !apiEnabled() || isStaticPreviewHost()) {
+        this._lastPingLabel = localLabel;
+        paintTelemetry();
+        return;
+      }
+      const base = (typeof API_CONFIG !== "undefined" && API_CONFIG && typeof API_CONFIG.baseUrl === "string")
+        ? API_CONFIG.baseUrl.replace(/\/+$/, "")
+        : "";
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 2500) : null;
+      const t0 = (typeof performance !== "undefined" && typeof performance.now === "function")
+        ? performance.now()
+        : Date.now();
+      try {
+        const res = await fetch(`${base}/api/health`, {
+          method: "GET",
+          cache: "no-store",
+          signal: ctrl ? ctrl.signal : undefined
+        });
+        const t1 = (typeof performance !== "undefined" && typeof performance.now === "function")
+          ? performance.now()
+          : Date.now();
+        if (res && res.ok) {
+          this._lastPingLabel = `${Math.max(1, Math.round(t1 - t0))}ms`;
+        } else {
+          this._lastPingLabel = localLabel;
+        }
+      } catch (err) {
+        this._lastPingLabel = localLabel;
+      } finally {
+        if (timer) clearTimeout(timer);
+        paintTelemetry();
+      }
+    };
+
+    paintTelemetry();
+    if (!this._lastPingLabel) probeHealthPing();
+
     if (!this._telemetryStarted) {
       this._telemetryStarted = true;
-      this._telemetryStart = Date.now();
-      const tick = () => {
-        const uptimeEl = document.getElementById("it-uptime-value");
-        if (uptimeEl) {
-          const s = Math.max(0, Math.floor((Date.now() - this._telemetryStart) / 1000));
-          const hh = String(Math.floor(s / 3600)).padStart(2, "0");
-          const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
-          const ss = String(s % 60).padStart(2, "0");
-          uptimeEl.textContent = `${hh}:${mm}:${ss}`;
-        }
-        const pingEl = document.getElementById("it-ping-value");
-        if (pingEl) pingEl.textContent = measureStorageLatency() + "ms";
-      };
-      tick();
-      setInterval(tick, 1000);
+      let tickCount = 0;
+      setInterval(() => {
+        const itView = document.getElementById("admin-it-view");
+        if (!itView || itView.classList.contains("hidden")) return;
+        paintTelemetry();
+        tickCount += 1;
+        if (tickCount % 15 === 0) probeHealthPing();
+      }, 1000);
     }
   },
 
@@ -6415,6 +6470,23 @@ const AdminModule = {
     showToast("Sistema restablecido al estado de fábrica.", "success");
   }
 };
+
+function measureStorageLatency() {
+  try {
+    const t0 = (typeof performance !== "undefined" && typeof performance.now === "function")
+      ? performance.now()
+      : Date.now();
+    if (typeof SafeStorage !== "undefined" && typeof SafeStorage.getItem === "function") {
+      SafeStorage.getItem(STORAGE_KEYS.prices);
+    }
+    const t1 = (typeof performance !== "undefined" && typeof performance.now === "function")
+      ? performance.now()
+      : Date.now();
+    return Math.max(1, Math.round(t1 - t0));
+  } catch (err) {
+    return 1;
+  }
+}
 
 function kpiCard(icon, label, value, accent, sub) {
   return `
@@ -11387,7 +11459,9 @@ function setupEventListeners() {
     itView.addEventListener("click", async (e) => {
       const tab = e.target.closest("[data-it-tab]");
       if (tab) {
-        AdminModule.setItTab(tab.getAttribute("data-it-tab"));
+        if (!tab.getAttribute("onclick")) {
+          AdminModule.setItTab(tab.getAttribute("data-it-tab"));
+        }
         return;
       }
 
@@ -11534,16 +11608,6 @@ function setupEventListeners() {
         if (!savedPrices.ok) return; // persistRemote hizo rollback + toast
         AuditLog.recordEvent("price", "Tarifas restauradas a los valores de fábrica.");
         showToast("Precios restaurados a los originales.", "success");
-        return;
-      }
-
-      if (e.target.closest("#admin-export-backup")) {
-        exportAdminBackup(true);
-        return;
-      }
-
-      if (e.target.closest("#admin-export-sql")) {
-        exportAdminSQL();
         return;
       }
 
@@ -11865,6 +11929,9 @@ function exportAdminBackup(alsoSQL) {
   if (alsoSQL) exportAdminSQL(payload);
   AuditLog.recordEvent("backup", `Respaldo completo descargado (JSON${alsoSQL ? " + SQL" : ""}).`);
   showToast("Base de datos exportada (JSON" + (alsoSQL ? " + SQL" : "") + ").", "success");
+  if (typeof AdminModule !== "undefined" && AdminModule.role === "it" && typeof AdminModule.renderIT === "function") {
+    AdminModule.renderIT();
+  }
 }
 
 function exportAdminSQL(payload) {
