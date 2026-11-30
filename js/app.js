@@ -131,12 +131,21 @@ function processSecureGalleryImage(file) {
         return;
       }
       ctx.drawImage(img, 0, 0, w, h);
+      const TARGET_MAX_BYTES = 140 * 1024;
+      const encodeAdaptive = (mime) => {
+        let out = "";
+        for (const q of [0.82, 0.72, 0.62, 0.52]) {
+          out = canvas.toDataURL(mime, q);
+          if (!out || !out.startsWith(`data:${mime}`)) return "";
+          if (Math.ceil((out.length * 3) / 4) <= TARGET_MAX_BYTES) break;
+        }
+        return out;
+      };
       let dataUrl = "";
       try {
-        const webp = canvas.toDataURL("image/webp", 0.82);
-        dataUrl = webp && webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/jpeg", 0.82);
+        dataUrl = encodeAdaptive("image/webp") || encodeAdaptive("image/jpeg") || canvas.toDataURL("image/jpeg", 0.72);
       } catch (e) {
-        dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+        dataUrl = canvas.toDataURL("image/jpeg", 0.72);
       }
       if (previewImg) previewImg.src = dataUrl;
       if (previewBox) previewBox.classList.remove("hidden");
@@ -11937,7 +11946,7 @@ function setupEventListeners() {
     else if (typeof goToStep === "function") goToStep(1);
   });
 
-  // 2. Open Policies Modal
+  // 2. Open Policies & Privacy Modal
   const handleFooterPolicies = () => {
     if (typeof openPoliciesModal === "function") openPoliciesModal();
     else {
@@ -11946,6 +11955,10 @@ function setupEventListeners() {
     }
   };
   bindClick("btn-footer-policies-link", handleFooterPolicies);
+  bindClick("btn-footer-privacy-link", () => {
+    if (typeof openPrivacyPolicyModal === "function") openPrivacyPolicyModal();
+    else handleFooterPolicies();
+  });
 
   // 3. SINPE Móvil copy logic (mirrors copySinpeData safeguards — no console errors)
   const handleFooterCopySinpe = () => {
@@ -12267,6 +12280,16 @@ function openPoliciesModal() {
   ModalController._lockBodyScroll();
   ModalController._bindTouchGuard(modal);
   syncModalAnimationState();
+}
+
+function openPrivacyPolicyModal() {
+  openPoliciesModal();
+  const section = document.getElementById("policy-privacy-section");
+  if (section && typeof section.scrollIntoView === "function") {
+    requestAnimationFrame(() => {
+      try { section.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) { section.scrollIntoView(); }
+    });
+  }
 }
 
 function closePoliciesModal() {
@@ -13571,7 +13594,14 @@ async function compressImage(file) {
   if (!ctx) throw new Error("El navegador no permitió procesar la imagen del comprobante.");
   ctx.drawImage(img, 0, 0, width, height);
 
-  return canvas.toDataURL("image/jpeg", VOUCHER_JPEG_QUALITY);
+  // Compresión adaptativa: mantiene el comprobante SINPE en el rango eficiente (~90–140 KB)
+  const targetMaxBytes = Math.max(VOUCHER_MAX_BYTES, 135 * 1024);
+  let output = canvas.toDataURL("image/jpeg", VOUCHER_JPEG_QUALITY);
+  for (const quality of [0.62, 0.54, 0.46]) {
+    if (Math.ceil((output.length * 3) / 4) <= targetMaxBytes) break;
+    output = canvas.toDataURL("image/jpeg", quality);
+  }
+  return output;
 }
 
 /**
@@ -15992,6 +16022,108 @@ function ragActionRecordEdit(code) {
     );
   }
 }
+
+// ============================================================
+// COOKIE CONSENT BANNER & CONSENT-GATED GOOGLE ANALYTICS 4 (GA4)
+// ============================================================
+(function initCookieConsentAndAnalytics() {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+
+  const STORAGE_KEY =
+    (typeof ANALYTICS_CONFIG !== "undefined" && ANALYTICS_CONFIG.consentStorageKey) ||
+    "arkik_cookie_consent_v1";
+
+  let ga4Loaded = false;
+
+  function resolveMeasurementId() {
+    const id =
+      (typeof ANALYTICS_CONFIG !== "undefined" && ANALYTICS_CONFIG.measurementId) ||
+      (typeof GA4_MEASUREMENT_ID !== "undefined" ? GA4_MEASUREMENT_ID : "");
+    const clean = String(id || "").trim();
+    if (!clean || /^G-X+$/i.test(clean) || /^G-0+$/i.test(clean)) return "";
+    return /^G-[A-Z0-9]{6,16}$/i.test(clean) ? clean : "";
+  }
+
+  function loadGA4IfConfigured() {
+    if (ga4Loaded) return;
+    const measurementId = resolveMeasurementId();
+    if (!measurementId) return; // Placeholder mode: safe silent no-op
+    ga4Loaded = true;
+    try {
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = window.gtag || function gtag() { window.dataLayer.push(arguments); };
+      window.gtag("js", new Date());
+      window.gtag("config", measurementId, {
+        anonymize_ip: true,
+        cookie_flags: "SameSite=None;Secure"
+      });
+      const script = document.createElement("script");
+      script.async = true;
+      script.src = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(measurementId);
+      script.referrerPolicy = "strict-origin-when-cross-origin";
+      document.head.appendChild(script);
+    } catch (err) {
+      // Never break UX if analytics script cannot load
+    }
+  }
+
+  function readConsent() {
+    try {
+      return window.localStorage ? window.localStorage.getItem(STORAGE_KEY) : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function writeConsent(choice) {
+    try {
+      if (window.localStorage) window.localStorage.setItem(STORAGE_KEY, choice);
+    } catch (err) {
+      // Ignore private-mode storage restrictions
+    }
+  }
+
+  function mountBanner() {
+    const banner = document.getElementById("cookie-consent-banner");
+    const btnAccept = document.getElementById("btn-cookie-accept");
+    const btnEssential = document.getElementById("btn-cookie-essential");
+    const btnPrivacy = document.getElementById("btn-cookie-privacy");
+    if (!banner) return;
+
+    const existing = readConsent();
+    if (existing === "all") {
+      banner.classList.add("hidden");
+      loadGA4IfConfigured();
+    } else if (existing === "essential") {
+      banner.classList.add("hidden");
+    } else {
+      banner.classList.remove("hidden");
+    }
+
+    const dismiss = (choice) => {
+      writeConsent(choice);
+      banner.classList.add("hidden");
+      if (choice === "all") loadGA4IfConfigured();
+    };
+
+    if (btnAccept) btnAccept.addEventListener("click", () => dismiss("all"));
+    if (btnEssential) btnEssential.addEventListener("click", () => dismiss("essential"));
+    if (btnPrivacy) {
+      btnPrivacy.addEventListener("click", () => {
+        if (typeof openPrivacyPolicyModal === "function") openPrivacyPolicyModal();
+        else if (typeof openPoliciesModal === "function") openPoliciesModal();
+      });
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", mountBanner, { once: true });
+  } else {
+    mountBanner();
+  }
+
+  window.openPrivacyPolicyModal = openPrivacyPolicyModal;
+})();
 
 // Reexportado para pruebas y para el panel de IT.
 window.ArkikAssets = ArkikAssets;

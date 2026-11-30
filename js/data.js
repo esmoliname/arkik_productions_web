@@ -28,6 +28,14 @@ const EMAILJS_CONFIG = {
   templateID: ""
 };
 
+// Google Analytics 4 (consent-gated via Cookie Banner)
+// Replace "G-XXXXXXXXXX" with your real GA4 Measurement ID to activate tracking.
+const GA4_MEASUREMENT_ID = "G-XXXXXXXXXX";
+const ANALYTICS_CONFIG = {
+  measurementId: GA4_MEASUREMENT_ID,
+  consentStorageKey: "arkik_cookie_consent_v1"
+};
+
 // ============================================================
 // REMOTE API — Serverless backend (Vercel + Neon PostgreSQL)
 // ============================================================

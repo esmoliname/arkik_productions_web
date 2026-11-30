@@ -9193,6 +9193,10 @@ body.modal-open .floating-wa-btn {
    ============================================================ */
 html,
 body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 100%;
   overflow-x: hidden;
   overflow-x: clip;
   overscroll-behavior-x: none;
@@ -9220,6 +9224,8 @@ body.modal-open {
 
 /* Restaura gestos de scroll táctil exclusivamente dentro de los cuerpos de modales */
 #booking-modal .booking-modal-body,
+#modal-politicas,
+#modal-politicas #politicas-scroll-body,
 #executive-modal,
 #brand-modal,
 #adminLoginModal,
@@ -9229,7 +9235,55 @@ body.modal-open {
   overscroll-behavior: contain;
 }
 
+/* Cookie & Privacy Consent Banner (Non-intrusive, Safe-Area aware) */
+#cookie-consent-banner {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 55;
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+#cookie-consent-banner.hidden {
+  display: none !important;
+}
+
+#cookie-consent-banner .cookie-consent-card {
+  background-color: rgba(11, 7, 22, 0.96);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+html.modal-open #cookie-consent-banner,
+body.modal-open #cookie-consent-banner {
+  display: none !important;
+}
+
+/* WCAG AA Placeholder Contrast on Dark Inputs (>= 4.5:1 against #0b0716) */
+.field-dark::placeholder,
+.glass-input::placeholder,
+#booking-modal input::placeholder,
+#booking-modal textarea::placeholder,
+#adminPortalModal input::placeholder,
+#adminPortalModal textarea::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+
 @media (max-width: 768px) {
+  #cookie-consent-banner .cookie-consent-card,
+  #modal-politicas .policy-modal-card,
+  #modal-politicas .policy-section {
+    background: #0b0716 !important;
+    background-color: #0b0716 !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
   button,
   a,
   [role="button"] {

@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="es-CR" class="dark">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests">
+  <meta name="theme-color" content="#0b0716">
+  <meta name="robots" content="noindex, follow">
+  <title>404 — Página no encontrada | Arkik Productions</title>
+  <meta name="description" content="La página solicitada no existe o fue movida. Regresa al sitio oficial de Arkik Productions en Costa Rica.">
+  <link rel="icon" type="image/jpeg" href="img/arkik_logo.jpg">
+  <link rel="apple-touch-icon" href="img/arkik_logo.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      background-color: #0b0716;
+      color: #f8fafc;
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -webkit-text-size-adjust: 100%;
+    }
+    body {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding:
+        max(1.5rem, env(safe-area-inset-top, 0px))
+        max(1.25rem, env(safe-area-inset-right, 0px))
+        max(1.5rem, env(safe-area-inset-bottom, 0px))
+        max(1.25rem, env(safe-area-inset-left, 0px));
+      background-image:
+        radial-gradient(circle at 20% 20%, rgba(124, 58, 237, 0.16), transparent 45%),
+        radial-gradient(circle at 80% 80%, rgba(168, 85, 247, 0.10), transparent 45%);
+    }
+    .card {
+      width: 100%;
+      max-width: 28rem;
+      background: #120c21;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 1.5rem;
+      padding: 2rem 1.75rem;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.5rem 0.9rem;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      margin-bottom: 1.5rem;
+    }
+    .brand img {
+      width: 32px;
+      height: 32px;
+      border-radius: 0.5rem;
+      object-fit: cover;
+      border: 1px solid rgba(192, 132, 252, 0.25);
+    }
+    .brand span {
+      font-size: 0.8125rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: #f8fafc;
+    }
+    .code {
+      margin: 0;
+      font-size: clamp(3.5rem, 12vw, 5rem);
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -0.04em;
+      color: #e9d5ff;
+    }
+    h1 {
+      margin: 0.75rem 0 0.625rem;
+      font-size: 1.375rem;
+      font-weight: 700;
+      color: #ffffff;
+      letter-spacing: -0.02em;
+    }
+    p {
+      margin: 0 auto 1.75rem;
+      max-width: 22rem;
+      font-size: 0.9375rem;
+      line-height: 1.6;
+      color: #cbd5e1;
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      min-height: 48px;
+      width: 100%;
+      padding: 0.75rem 1.25rem;
+      border-radius: 9999px;
+      text-decoration: none;
+      font-size: 0.9375rem;
+      font-weight: 700;
+      color: #ffffff;
+      background: linear-gradient(135deg, rgba(109, 40, 217, 0.82), rgba(67, 20, 120, 0.92));
+      border: 1px solid rgba(192, 132, 252, 0.28);
+      transition: transform 180ms ease, filter 180ms ease;
+    }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-primary:active { transform: scale(0.98); }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      width: 100%;
+      padding: 0.65rem 1.25rem;
+      border-radius: 9999px;
+      text-decoration: none;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #cbd5e1;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      transition: background-color 180ms ease, color 180ms ease;
+    }
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.09);
+      color: #ffffff;
+    }
+  </style>
+</head>
+
+<body>
+  <main class="card" role="main">
+    <div class="brand">
+      <img id="arkik-404-logo" src="./img/arkik_logo.jpg" alt="Arkik Productions" width="32" height="32" decoding="async">
+      <span>Arkik Productions</span>
+    </div>
+    <p class="code" aria-hidden="true">404</p>
+    <h1>Página no encontrada</h1>
+    <p>El enlace que abriste no existe o cambió de ubicación. Regresa al inicio para explorar nuestros formatos musicales y cotizar tu evento.</p>
+    <div class="actions">
+      <a id="arkik-404-home" href="./" class="btn-primary">Volver a la página principal</a>
+      <a href="https://wa.me/50662274984" target="_blank" rel="noopener noreferrer" class="btn-secondary">Contactar por WhatsApp</a>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var homeLink = document.getElementById('arkik-404-home');
+      var logo = document.getElementById('arkik-404-logo');
+      var path = window.location.pathname || '/';
+      // Detect GitHub Pages project subpath vs root hosting (Vercel / Cloudflare Pages)
+      var isGithubPages = /\.github\.io$/i.test(window.location.hostname || '');
+      var segments = path.split('/').filter(Boolean);
+      var base = isGithubPages && segments.length > 0 ? '/' + segments[0] + '/' : '/';
+      if (homeLink) homeLink.setAttribute('href', base);
+      if (logo) logo.setAttribute('src', base + 'img/arkik_logo.jpg');
+    })();
+  </script>
+</body>
+
+</html>
