@@ -1,4 +1,4 @@
-name: GitHub Pages Preview (preview/cloudflare)
+﻿name: GitHub Pages Preview (preview/cloudflare)
 
 on:
   push:
@@ -38,6 +38,9 @@ jobs:
           cp -r css pages-site/
           cp -r js pages-site/
           cp -r img pages-site/
+          cp robots.txt pages-site/
+          cp sitemap.xml pages-site/
+          cp 404.html pages-site/
           # Safety: remove any backend/config/secret files that may have slipped in
           rm -rf pages-site/api pages-site/db pages-site/docs pages-site/scripts pages-site/.github pages-site/.env* pages-site/node_modules
           # Verify no forbidden directories remain
@@ -55,3 +58,4 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+

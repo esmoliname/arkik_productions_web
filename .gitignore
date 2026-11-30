@@ -1,16 +1,17 @@
-# Archivos del sistema
+﻿# Archivos del sistema
 .DS_Store
 Thumbs.db
 
 # Cache de editores
 .vscode/
+!.vscode/settings.json
 .idea/
 *.log
 
 # Dependencias
 node_modules/
 
-# Entornos â€” NUNCA committear secretos (mantener .env.example rastreado)
+# Entornos Ã¢â‚¬â€ NUNCA committear secretos (mantener .env.example rastreado)
 .env
 .env.local
 .env.*.local
