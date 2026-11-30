@@ -28,7 +28,7 @@ if (fs.existsSync(PUB)) fs.rmSync(PUB, { recursive: true, force: true });
 fs.mkdirSync(PUB, { recursive: true });
 
 // Static assets
-for (const f of ['index.html', '_headers', '_redirects']) {
+for (const f of ['index.html', '404.html', 'robots.txt', 'sitemap.xml', '_headers', '_redirects']) {
   const src = path.join(ROOT, f);
   if (fs.existsSync(src)) fs.copyFileSync(src, path.join(PUB, f));
 }
