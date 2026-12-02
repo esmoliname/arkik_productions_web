@@ -793,6 +793,16 @@ html {
   z-index: 40;
 }
 
+/* Vista previa A4 responsiva en móviles (< 820px): el documento de 794px se
+   escala dinámicamente (scale = min(1, (containerWidth - 24) / 794)) con
+   transform-origin: top center para verse de borde a borde sin recortes
+   horizontales. Las dimensiones del contenedor se ajustan a la hoja escalada
+   desde rescaleA4Sheets(). */
+.a4-sheet {
+  transform-origin: top center;
+  will-change: transform;
+}
+
 /* Navbar responsive Staff label (< 400px: "Staff", >= 400px: "Acceso Staff") */
 .nav-staff-short {
   display: inline;

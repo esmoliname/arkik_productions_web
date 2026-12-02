@@ -3738,6 +3738,11 @@ function timeToNumber(hhmm) {
   return h + (m / 60);
 }
 
+// Límite máximo explícito de iteraciones por cálculo de disponibilidad:
+// evita cualquier bucle desbocado en el cálculo de fechas/disponibilidad.
+// Los objetos Date se tratan como inmutables (nunca se mutan in situ).
+const DATE_COMPUTE_MAX_ITER = 1024;
+
 /**
  * Versión pura de la regla de bloqueo a partir de una lista de horas
  * reservadas ("HH:MM"). Espejo exacto de computeBlockedTimes y de
@@ -3752,16 +3757,21 @@ function blockedTimesFromBookedTimes(bookedTimes) {
   const blocked = new Set();
   const times = Array.isArray(bookedTimes) ? bookedTimes : [];
   if (times.length >= 2) {
-    TimeSlots.forEach(t => blocked.add(t));
+    let it = 0;
+    for (let ti = 0; ti < TimeSlots.length && it < DATE_COMPUTE_MAX_ITER; ti++, it++) {
+      blocked.add(TimeSlots[ti]);
+    }
     return blocked;
   }
   if (times.length === 1) {
     const t = timeToNumber(times[0]);
     if (t !== null) {
-      TimeSlots.forEach(slot => {
+      let it = 0;
+      for (let si = 0; si < TimeSlots.length && it < DATE_COMPUTE_MAX_ITER; si++, it++) {
+        const slot = TimeSlots[si];
         const s = timeToNumber(slot);
         if (s >= t - TIME_BUFFER_HOURS && s <= t + TIME_BUFFER_HOURS) blocked.add(slot);
-      });
+      }
     }
   }
   return blocked;
@@ -3791,13 +3801,15 @@ function computeBlockedTimes(iso) {
     const t = timeToNumber(bookings[0].selectedTime);
     // Si la reserva no tiene hora asignada (reserva antigua), no bloqueamos nada.
     if (t !== null) {
-      TimeSlots.forEach(slot => {
+      let it = 0;
+      for (let si = 0; si < TimeSlots.length && it < DATE_COMPUTE_MAX_ITER; si++, it++) {
+        const slot = TimeSlots[si];
         const s = timeToNumber(slot);
         // Bloquea la franja dentro del margen ±5h alrededor de la hora reservada.
         if (s >= t - TIME_BUFFER_HOURS && s <= t + TIME_BUFFER_HOURS) {
           blocked.add(slot);
         }
-      });
+      }
     }
   }
   return blocked;
@@ -7702,6 +7714,74 @@ function buildPreInvoiceCardHtml(b) {
  * Abre el visor interactivo A4 de Pre-Factura (#preInvoicePreviewModal)
  * garantizando que ArkikAssets.logoBase64 esté cargado sincrónicamente/previamente.
  */
+const _a4OrigStyle = new WeakMap();
+let _a4ScaleBound = false;
+
+/**
+ * Escala los documentos A4 (794 px) de las previsualizaciones para que, en
+ * pantallas < 820 px, la hoja completa se vea de borde a borde sin recortes
+ * horizontales: scale = min(1, (containerWidth - 24) / 794),
+ * transform-origin: top center, contenedor ajustado a la altura escalada.
+ */
+function rescaleA4Sheets() {
+  if (typeof document === "undefined" || typeof window === "undefined") return;
+  const cw = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0, 1);
+  const scale = Math.min(1, (cw - 24) / 794);
+  const sheetW = 794 * scale;
+  const sheetH = 1123 * scale;
+
+  for (const id of ["a4-canvas-container", "execReportCanvas"]) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const stage = el.parentElement;
+    if (!stage) continue;
+
+    if (scale < 1) {
+      if (!_a4OrigStyle.has(el)) _a4OrigStyle.set(el, el.getAttribute("style") || "");
+      if (stage.dataset.a4Wrap !== "1") {
+        const wrap = document.createElement("div");
+        wrap.dataset.a4Wrap = "1";
+        wrap.style.position = "relative";
+        wrap.style.display = "inline-block";
+        stage.insertBefore(wrap, el);
+        wrap.appendChild(el);
+      }
+      const wrap = el.parentElement;
+      wrap.style.width = sheetW + "px";
+      wrap.style.height = sheetH + "px";
+      wrap.style.overflow = "hidden";
+      el.classList.add("a4-sheet");
+      el.style.position = "absolute";
+      el.style.top = "0";
+      el.style.left = "50%";
+      el.style.transformOrigin = "top center";
+      el.style.transform = `translateX(-50%) scale(${scale})`;
+      el.style.width = "794px";
+      el.style.minHeight = "1123px";
+    } else {
+      if (stage.dataset.a4Wrap === "1") {
+        const wrap = el.parentElement;
+        stage.insertBefore(el, wrap);
+        wrap.remove();
+      }
+      el.style.position = "";
+      el.style.top = "";
+      el.style.left = "";
+      el.style.transformOrigin = "";
+      el.style.transform = "";
+      if (_a4OrigStyle.has(el)) {
+        el.setAttribute("style", _a4OrigStyle.get(el));
+        _a4OrigStyle.delete(el);
+      }
+    }
+  }
+
+  if (!_a4ScaleBound) {
+    _a4ScaleBound = true;
+    try { window.addEventListener("resize", rescaleA4Sheets, { passive: true }); } catch (e) { /* noop */ }
+  }
+}
+
 async function openPreInvoicePreviewModal(bookingPayload) {
   let b = null;
   if (bookingPayload && typeof bookingPayload === "object") {
@@ -7741,6 +7821,8 @@ async function openPreInvoicePreviewModal(bookingPayload) {
     ModalController.open("preInvoicePreviewModal");
     modal.classList.remove("hidden", "opacity-0", "pointer-events-none", "invisible");
     modal.classList.add("flex", "opacity-100", "pointer-events-auto", "visible");
+    // Escalado responsivo del A4 en móvil (< 820px).
+    rescaleA4Sheets();
   }
 }
 
@@ -8119,6 +8201,21 @@ async function triggerPreInvoicePDFDownload() {
     return;
   }
 
+  // ---- Captura aislada del nodo A4 (escala 1:1, width 794px, sin transform)
+  //      Se clona y se coloca fuera de pantalla para no mutar el DOM visible
+  //      ni capturar recortes/páginas en blanco en móvil ni GitHub Pages. ----
+  const snapshot = targetCanvas.cloneNode(true);
+  snapshot.style.width = "794px";
+  snapshot.style.minHeight = "1123px";
+  snapshot.style.transform = "none";
+  snapshot.style.position = "fixed";
+  snapshot.style.left = "-10000px";
+  snapshot.style.top = "0";
+  snapshot.style.visibility = "visible";
+  snapshot.style.pointerEvents = "none";
+  try { snapshot.removeAttribute("id"); } catch (e) { /* noop */ }
+  document.body.appendChild(snapshot);
+
   showToast("Generando PDF Oficial A4...", "info");
   targetCanvas.classList.add("pdf-exporting");
   try {
@@ -8128,7 +8225,7 @@ async function triggerPreInvoicePDFDownload() {
       image: { type: 'jpeg', quality: 1.0 },
       html2canvas: { scale: 2, useCORS: true, windowWidth: 794 },
       jsPDF: { unit: 'pt', format: 'a4', orientation: 'portrait' }
-    }).from(document.getElementById('a4-canvas-container')).save();
+    }).from(snapshot).save();
     showToast("¡PDF Oficial descargado con éxito!", "success");
   } catch (err) {
     console.error("[PDF Export Error]:", err);
@@ -8136,6 +8233,7 @@ async function triggerPreInvoicePDFDownload() {
     window.print();
   } finally {
     targetCanvas.classList.remove("pdf-exporting");
+    try { snapshot.remove(); } catch (e) { /* noop */ }
   }
 }
 
@@ -9259,6 +9357,9 @@ async function openExecutiveReportPreviewModal() {
 
   // 4. Las imágenes del documento deben estar decodificadas antes del clic de exportación.
   preloadExecutiveImages(canvas).catch(() => { });
+
+  // Escalado responsivo del A4 en móvil (< 820px).
+  rescaleA4Sheets();
 }
 
 /**
@@ -9292,6 +9393,22 @@ async function exportExecutiveReportPDF() {
     return;
   }
 
+  // ---- Captura aislada del nodo A4 (escala 1:1, width 794px, sin transform)
+  //      Se clona fuera de pantalla para no mutar el DOM visible ni recortar
+  //      el documento en móvil / GitHub Pages. ----
+  const snapshot = canvas.cloneNode(true);
+  snapshot.style.width = "794px";
+  snapshot.style.minWidth = "794px";
+  snapshot.style.maxWidth = "794px";
+  snapshot.style.transform = "none";
+  snapshot.style.position = "fixed";
+  snapshot.style.left = "-10000px";
+  snapshot.style.top = "0";
+  snapshot.style.visibility = "visible";
+  snapshot.style.pointerEvents = "none";
+  try { snapshot.removeAttribute("id"); } catch (e) { /* noop */ }
+  document.body.appendChild(snapshot);
+
   if (btn) {
     btn.disabled = true;
     btn.setAttribute("aria-busy", "true");
@@ -9304,14 +9421,14 @@ async function exportExecutiveReportPDF() {
   try {
     // Re-sincroniza el logo en el instante de la captura.
     if (typeof ArkikAssets !== "undefined" && ArkikAssets.logoBase64) {
-      const logo = canvas.querySelector("[data-exec-logo]");
+      const logo = snapshot.querySelector("[data-exec-logo]");
       if (logo) logo.src = ArkikAssets.logoBase64;
     }
 
-    await preloadExecutiveImages(canvas);
+    await preloadExecutiveImages(snapshot);
 
-    canvas.style.boxShadow = "none";
-    canvas.style.borderRadius = "0px";
+    snapshot.style.boxShadow = "none";
+    snapshot.style.borderRadius = "0px";
 
     await window.html2pdf().set({
       margin: 0,
@@ -9319,7 +9436,7 @@ async function exportExecutiveReportPDF() {
       image: { type: 'jpeg', quality: 0.98 },
       html2canvas: { scale: 2, useCORS: true, windowWidth: 794, scrollX: 0, scrollY: 0 },
       jsPDF: { unit: 'pt', format: 'a4', orientation: 'portrait' }
-    }).from(canvas).save();
+    }).from(snapshot).save();
 
     if (typeof showToast === "function") showToast("¡Reporte ejecutivo PDF exportado con éxito!", "success");
   } catch (err) {
@@ -9333,6 +9450,7 @@ async function exportExecutiveReportPDF() {
       btn.disabled = false;
       btn.removeAttribute("aria-busy");
     }
+    try { snapshot.remove(); } catch (e) { /* noop */ }
   }
 }
 
