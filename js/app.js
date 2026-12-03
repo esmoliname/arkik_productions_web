@@ -207,6 +207,10 @@ function fnv1aHex(text) {
 // para que el usuario pueda cotizar, generar vouchers y confirmar reservas
 // sin una sola excepción de JavaScript durante la sesión.
 
+// Caché de lectura/escritura en memoria compartida con MemoryStorage y safeParse/safeSet.
+// Declarada explícitamente antes de MemoryStorage para evitar acoplamiento frágil por hoisting/TDZ.
+const MemoryCache = new Map();
+
 const MemoryStorage = (function () {
   const store = new Map();
   const api = {
@@ -219,11 +223,12 @@ const MemoryStorage = (function () {
       store.set(String(key), String(value));
     },
     removeItem(key) {
-      if (typeof MemoryCache !== 'undefined') MemoryCache.delete(key);
-      store.delete(String(key));
+      const k = String(key);
+      MemoryCache.delete(k);
+      store.delete(k);
     },
     clear() {
-      if (typeof MemoryCache !== 'undefined') MemoryCache.clear();
+      MemoryCache.clear();
       store.clear();
     },
     key(index) {
@@ -283,14 +288,22 @@ const SafeStorage = {
     return MemoryStorage.getItem(key);
   },
 
-  setItem(key, value) {
+  setItem(key, value, options) {
     const serialized = typeof value === "string" ? value : JSON.stringify(value);
+    const rethrowQuota = Boolean(options && options.rethrowQuota);
     if (this._ensure()) {
       try {
         this._local.setItem(key, serialized);
         return true;
       } catch (err) {
-        /* cuota agotada o bloqueo puntual: degradar a memoria */
+        if (rethrowQuota && typeof isQuotaExceededException === "function" && isQuotaExceededException(err)) {
+          throw err;
+        }
+        /* cuota agotada o bloqueo puntual (navegación privada): degradar a memoria */
+        if (!rethrowQuota || (typeof isQuotaExceededException === "function" && !isQuotaExceededException(err))) {
+          this._localOk = false;
+          this._local = null;
+        }
       }
     }
     try {
@@ -397,7 +410,7 @@ const PerfGuard = {
         if (typeof AnimationRegistry !== "undefined" && typeof AnimationRegistry.resumeAfterScroll === "function") {
           AnimationRegistry.resumeAfterScroll();
         }
-      }, 120);
+      }, 160);
     };
 
     window.addEventListener("scroll", onScrollActivity, { passive: true, capture: true });
@@ -428,8 +441,6 @@ const PerfGuard = {
     }, 120);
   }
 };
-
-const MemoryCache = new Map();
 
 function safeParse(key, fallback) {
   if (MemoryCache.has(key)) {
@@ -919,11 +930,7 @@ function safeSaveBookings(bookings) {
 
   const tryDirectWrite = function (arr) {
     const serialized = JSON.stringify(arr);
-    if (typeof window !== "undefined" && window.localStorage) {
-      window.localStorage.setItem(STORAGE_KEYS.bookings, serialized);
-    } else {
-      SafeStorage.setItem(STORAGE_KEYS.bookings, serialized);
-    }
+    SafeStorage.setItem(STORAGE_KEYS.bookings, serialized, { rethrowQuota: true });
     MemoryCache.set(STORAGE_KEYS.bookings, JSON.parse(serialized));
     try { MemoryStorage.setItem(STORAGE_KEYS.bookings, serialized); } catch (e) { }
     return true;
@@ -934,7 +941,11 @@ function safeSaveBookings(bookings) {
   } catch (err) {
     if (!isQuotaExceededException(err)) {
       console.warn("[Arkik Security] Error no relacionado con cuota al guardar reservas:", err);
-      try { SafeStorage.setItem(STORAGE_KEYS.bookings, JSON.stringify(list)); } catch (e) { }
+      try {
+        const serialized = JSON.stringify(list);
+        SafeStorage.setItem(STORAGE_KEYS.bookings, serialized);
+        MemoryCache.set(STORAGE_KEYS.bookings, JSON.parse(serialized));
+      } catch (e) { }
       return false;
     }
 
@@ -979,7 +990,7 @@ function safeSaveBookings(bookings) {
         try {
           const fallbackJson = JSON.stringify(list);
           MemoryCache.set(STORAGE_KEYS.bookings, JSON.parse(fallbackJson));
-          MemoryStorage.setItem(STORAGE_KEYS.bookings, fallbackJson);
+          SafeStorage.setItem(STORAGE_KEYS.bookings, fallbackJson);
         } catch (memErr) { }
         return false;
       }
@@ -1073,6 +1084,35 @@ function updateOfflineModeBanner(forceOffline) {
     banner.classList.add("hidden");
   }
 }
+
+// Costa Rica no usa horario de verano (DST): UTC-6 fijo, alineado 100% con api/_lib/logic.js.
+const CR_OFFSET_MS = -6 * 3600 * 1000;
+
+function crIsoOf(instant) {
+  const ms = instant instanceof Date
+    ? instant.getTime()
+    : (typeof instant === "number" && Number.isFinite(instant) ? instant : Date.now());
+  const ref = Number.isFinite(ms) ? ms : Date.now();
+  return new Date(ref + CR_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+const ALLOWED_BOOKING_STATUS_CLASSES = new Set([
+  "pendiente", "confirmada", "realizada", "cancelada",
+  "pending", "confirmed", "completed", "cancelled",
+  "disabled", "soldout"
+]);
+
+function sanitizeBookingStatusClass(status) {
+  const normalized = String(status || "").trim().toLowerCase();
+  return ALLOWED_BOOKING_STATUS_CLASSES.has(normalized) ? normalized : "pendiente";
+}
+
+const DEFAULT_GAM_PROVINCES_FALLBACK = ["San José", "Heredia", "Alajuela", "Cartago"];
+const DEFAULT_NON_GAM_EXCEPTIONS_FALLBACK = {
+  "San José": ["Pérez Zeledón"],
+  "Heredia": ["Sarapiquí"],
+  "Cartago": ["Turrialba"]
+};
 
 function isoOf(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -1174,31 +1214,6 @@ function setPriceText(el, text) {
 function apiEnabled() {
   return typeof ArkikApi !== "undefined" && ArkikApi !== null &&
     typeof ArkikApi.isEnabled === "function" && ArkikApi.isEnabled();
-}
-
-// True on static preview hosts (GitHub Pages, Cloudflare Pages, localhost, 127.0.0.1, file:).
-// Keeps Zero-Trust fail-closed behavior intact on full-stack / production origins.
-function isStaticPreviewHost() {
-  try {
-    if (typeof location === "undefined" || !location) return false;
-    const proto = typeof location.protocol === "string" ? location.protocol.toLowerCase() : "";
-    if (proto === "file:") return true;
-    const host = typeof location.hostname === "string" ? location.hostname.toLowerCase() : "";
-    return (
-      host === "github.io" ||
-      host.endsWith(".github.io") ||
-      host === "pages.dev" ||
-      host.endsWith(".pages.dev") ||
-      host === "localhost" ||
-      host === "127.0.0.1"
-    );
-  } catch (err) {
-    return false;
-  }
-}
-
-function isStaticHostingStatus(status) {
-  return status === 404 || status === 405;
 }
 
 // Envoltorio de error uniforme para las mutaciones remotas. Nunca lanza.
@@ -1965,9 +1980,6 @@ const PriceManager = {
     };
     const res = await ArkikApi.admin.putPricing(payload);
     if (!res.ok) {
-      if (isStaticPreviewHost() || isStaticHostingStatus(res.status)) {
-        return { ok: true, source: "local" };
-      }
       this.rollback(snapshot);
       if (typeof showToast === "function") showToast("No se pudieron guardar los tarifarios.", "error");
       return apiFailure(res);
@@ -1994,12 +2006,28 @@ const PriceManager = {
   // Public read used on boot: no cookie, no auth.
   async loadPublic() {
     if (!apiEnabled()) return { ok: true, source: "local" };
-    const res = await ArkikApi.pricing();
-    if (res.ok) {
-      if (res.data) this.applyRemote(res.data);
-      return { ok: true, data: res.data };
+    try {
+      const res = await ArkikApi.pricing();
+      if (res && res.ok) {
+        if (res.data) this.applyRemote(res.data);
+        return { ok: true, data: res.data };
+      }
+      // 404 / 405 (servidor estático sin backend): fallback a seed prices.
+      if (res && (res.status === 404 || res.status === 405)) {
+        try { this._data = SEED_PRICES_V1(); this._remote = false; } catch (e) { /* noop */ }
+        if (typeof StorageEngine !== "undefined" && StorageEngine && typeof StorageEngine.onDataChange === "function") {
+          try { StorageEngine.onDataChange("prices"); } catch (e) { /* noop */ }
+        }
+      }
+      return { ok: true, source: "local" }; // connectivity never blocks the first paint
+    } catch (err) {
+      // Error de red o excepción aislada: fallback limpio, nunca rompe el render.
+      try { this._data = SEED_PRICES_V1(); this._remote = false; } catch (e) { /* noop */ }
+      if (typeof StorageEngine !== "undefined" && StorageEngine && typeof StorageEngine.onDataChange === "function") {
+        try { StorageEngine.onDataChange("prices"); } catch (e) { /* noop */ }
+      }
+      return { ok: true, source: "local" };
     }
-    return { ok: true, source: "local" }; // connectivity never blocks the first paint
   }
 };
 
@@ -2073,7 +2101,7 @@ const AvailabilityManager = {
    * polling passes force=true to revalidate.
    */
   async fetchMap(from, to, force) {
-    if (!apiEnabled() || isStaticPreviewHost()) return { ok: true, source: "local" };
+    if (!apiEnabled()) return { ok: true, source: "local" };
     this._ensure();
     const isRange = Boolean(from && to);
     const key = isRange ? from + "|" + to : "full";
@@ -2086,8 +2114,12 @@ const AvailabilityManager = {
       .then((res) => {
         this._pending = null;
         this._pendingKey = null;
-        if (!res.ok) return apiFailure(res);
-
+        if (!res.ok) {
+          // Servidor estático (404/405): sin backend, degradar a local sin error.
+          if (res.status === 404 || res.status === 405) return { ok: true, source: "local" };
+          return apiFailure(res);
+        }
+ 
         const data = res.data || {};
         const incoming = data.blocked && typeof data.blocked === "object" ? data.blocked : {};
         this._ensure();
@@ -2144,10 +2176,13 @@ const AvailabilityManager = {
    * server instead of the local cache.
    */
   async fetchDetail(iso) {
-    if (!apiEnabled() || isStaticPreviewHost() || !iso) return { ok: true, source: "local" };
+    if (!apiEnabled() || !iso) return { ok: true, source: "local" };
     this._ensure();
     const res = await ArkikApi.availability({ date: iso });
-    if (!res.ok) return apiFailure(res);
+    if (!res.ok) {
+      if (res.status === 404 || res.status === 405) return { ok: true, source: "local" };
+      return apiFailure(res);
+    }
     const data = res.data || {};
     this._ensure();
     if (data.detail && typeof data.detail === "object") {
@@ -2261,28 +2296,22 @@ const AvailabilityManager = {
 
     if (apiEnabled()) {
       const res = await ArkikApi.setAvailability({ date: iso, state: status, reason: normalizedReason });
-      if (res.ok) {
-        if (status === "available") {
-          delete this._blocked[iso];
-          delete this._data[iso];
-        } else {
-          this._blocked[iso] = { state: status, reason: normalizedReason };
-          delete this._data[iso];
-        }
-        delete this._details[iso];
-        this.persist();
-        writeSyncMeta({ updatedAt: new Date().toISOString() });
-        if (typeof StorageEngine !== "undefined" && StorageEngine.onDataChange) {
-          StorageEngine.onDataChange("availability");
-        }
-        CloudSync.notify("availability");
-        return { ok: true };
+      if (!res.ok) return { ok: false, error: apiFailure(res) };
+      if (status === "available") {
+        delete this._blocked[iso];
+        delete this._data[iso];
+      } else {
+        this._blocked[iso] = { state: status, reason: normalizedReason };
+        delete this._data[iso];
       }
-      if (!isStaticPreviewHost() && !isStaticHostingStatus(res.status)) {
-        return { ok: false, error: apiFailure(res) };
-      }
-      delete this._blocked[iso];
       delete this._details[iso];
+      this.persist();
+      writeSyncMeta({ updatedAt: new Date().toISOString() });
+      if (typeof StorageEngine !== "undefined" && StorageEngine.onDataChange) {
+        StorageEngine.onDataChange("availability");
+      }
+      CloudSync.notify("availability");
+      return { ok: true };
     }
 
     if (status === "available") {
@@ -2313,23 +2342,17 @@ const AvailabilityManager = {
     this._ensure();
     if (apiEnabled()) {
       const res = await ArkikApi.clearAvailability(iso);
-      if (res.ok) {
-        delete this._blocked[iso];
-        delete this._data[iso];
-        delete this._details[iso];
-        this.persist();
-        writeSyncMeta({ updatedAt: new Date().toISOString() });
-        if (typeof StorageEngine !== "undefined" && StorageEngine.onDataChange) {
-          StorageEngine.onDataChange("availability");
-        }
-        CloudSync.notify("availability");
-        return { ok: true };
-      }
-      if (!isStaticPreviewHost() && !isStaticHostingStatus(res.status)) {
-        return { ok: false, error: apiFailure(res) };
-      }
+      if (!res.ok) return { ok: false, error: apiFailure(res) };
       delete this._blocked[iso];
+      delete this._data[iso];
       delete this._details[iso];
+      this.persist();
+      writeSyncMeta({ updatedAt: new Date().toISOString() });
+      if (typeof StorageEngine !== "undefined" && StorageEngine.onDataChange) {
+        StorageEngine.onDataChange("availability");
+      }
+      CloudSync.notify("availability");
+      return { ok: true };
     }
     delete this._data[iso];
     this.persist();
@@ -2356,7 +2379,9 @@ const AvailabilityManager = {
     const state = this.resolve(iso).state;
     if (state === "soldout" || state === "disabled") return 0;
     const details = this.getDetails(iso);
-    if (typeof details.remainingSlots === "number") return details.remainingSlots;
+    if (typeof details.remainingSlots === "number" && Number.isFinite(details.remainingSlots)) {
+      return Math.max(0, details.remainingSlots);
+    }
     const booked = BookingStore.countForDate(iso);
     return Math.max(0, DEFAULT_MAX_EVENTS_PER_DAY - booked);
   },
@@ -2416,7 +2441,7 @@ const BookingStore = {
    * @param {boolean} force bypass the short dedupe window used by polling.
    */
   async hydrate(force) {
-    if (!apiEnabled() || isStaticPreviewHost()) return { ok: true, source: "local" };
+    if (!apiEnabled()) return { ok: true, source: "local" };
     if (!hasAdminSession()) return { ok: true, source: "local" }; // sin cookie: nada que listar
     const dedupeMs = 4000;
     if (!force && this._hydratedAt && Date.now() - this._hydratedAt < dedupeMs) {
@@ -2428,56 +2453,6 @@ const BookingStore = {
     this.replace(list);
     this._hydratedAt = Date.now();
     return { ok: true, source: "remote", total: list.length };
-  },
-
-  _persistLocalBooking(booking, options) {
-    const opts = options || {};
-    this.load();
-    if (typeof PriceManager !== "undefined" && typeof PriceManager.load === "function") {
-      PriceManager.load();
-    }
-    if (typeof AvailabilityManager !== "undefined" && typeof AvailabilityManager.load === "function") {
-      AvailabilityManager.load();
-    }
-
-    if (!booking.code || !booking.code.startsWith("ARK-")) {
-      booking.code = (typeof generateBookingCode === "function")
-        ? generateBookingCode()
-        : ("ARK-" + ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") ? crypto.randomUUID().split("-")[0].toUpperCase() : Date.now().toString(16).slice(-8).toUpperCase()));
-    }
-    booking.status = booking.status || "pendiente";
-    booking.statusText = "Pendiente de Aprobación";
-    booking.statusLabel = "Pendiente de Aprobación";
-    booking.syncStatus = "offline_unverified";
-    booking.isOfflineDegraded = true;
-    enforceVerifiedTotalsOnBooking(booking, booking);
-    validateBookingSchema(booking);
-    booking.updatedAt = booking.updatedAt || new Date().toISOString();
-
-    const existingIdx = this._data.findIndex(function (b) { return b && b.code === booking.code; });
-    if (existingIdx >= 0) {
-      this._data[existingIdx] = booking;
-    } else {
-      this._data.unshift(booking);
-    }
-    this.persist();
-
-    if (opts.queuePayload) {
-      this._enqueueOfflineBooking(booking, opts.idempotencyKey, opts.queuePayload);
-    }
-    if (typeof AvailabilityManager !== "undefined" && AvailabilityManager._details && AvailabilityManager._details[booking.selectedDate]) {
-      delete AvailabilityManager._details[booking.selectedDate];
-    }
-    if (typeof CalendarModule !== "undefined" && typeof CalendarModule.render === "function") {
-      try { CalendarModule.render(); } catch (e) { }
-    }
-    if (opts.broadcastOnly) {
-      if (typeof CloudSync !== "undefined" && typeof CloudSync.broadcast === "function") {
-        CloudSync.broadcast("bookings", { code: booking.code, date: booking.selectedDate });
-      }
-    } else if (typeof CloudSync !== "undefined" && typeof CloudSync.notify === "function") {
-      CloudSync.notify("bookings", { code: booking.code, date: booking.selectedDate });
-    }
   },
 
   /**
@@ -2496,8 +2471,7 @@ const BookingStore = {
     booking.voucherExpiresAt = Date.now() + ARKIK_VOUCHER_TTL_MS;
     scheduleVoucherTtlPurge();
     if (!apiEnabled()) {
-      this._persistLocalBooking(booking);
-      return { ok: true, booking: booking, source: "local" };
+      return apiError("api_disabled", "El servicio remoto de reservas está deshabilitado.");
     }
 
     const payload = {
@@ -2553,21 +2527,7 @@ const BookingStore = {
         return apiFailure(res);
       }
 
-      const shouldDegradeLocal =
-        isStaticHostingStatus(status) ||
-        code === "network" ||
-        code === "timeout" ||
-        (isStaticPreviewHost() && status !== 400 && status !== 409);
-
-      if (shouldDegradeLocal) {
-        this._persistLocalBooking(booking, {
-          idempotencyKey: idempotencyKey,
-          queuePayload: payload,
-          broadcastOnly: true
-        });
-        return { ok: true, booking: booking, source: "local", degraded: true, queued: true };
-      }
-
+      // Zero-Trust: never simulate success when the backend fails to confirm persistence.
       console.warn(`[Arkik] Backend no disponible (status: ${status}, code: ${code}). Reserva NO confirmada.`);
       return apiFailure(res);
     }
@@ -2598,82 +2558,6 @@ const BookingStore = {
 
     CloudSync.notify("bookings", { code: created.code, date: created.selectedDate });
     return { ok: true, booking: created, source: "remote" };
-  },
-
-  _enqueueOfflineBooking(booking, idempotencyKey, payload) {
-    // 4. VALIDACIÓN DE ESQUEMA Y ANTI-STORED XSS EN COLA (previa a insertar)
-    const candidateRecord = Object.assign({}, payload || {}, booking || {}, {
-      code: booking && booking.code,
-      referenceSinpe: (booking && (booking.referenceSinpe || booking.sinpeRef)) || (payload && payload.sinpeRef) || "SN000000"
-    });
-    if (!validateBookingSchema(candidateRecord)) {
-      console.warn("[Arkik Security] Inserción bloqueada en offlineQueue por violación de esquema:", candidateRecord);
-      return false;
-    }
-    if (payload && typeof payload === "object") {
-      payload.clientName = candidateRecord.clientName;
-      payload.sinpeRef = candidateRecord.sinpeRef;
-      payload.referenceSinpe = candidateRecord.referenceSinpe;
-    }
-    try {
-      const q = safeParse(STORAGE_KEYS.offlineQueue, []);
-      const queue = Array.isArray(q) ? q : [];
-      queue.push({
-        idempotencyKey: idempotencyKey,
-        bookingCode: booking.code,
-        payload: payload,
-        queuedAt: Date.now()
-      });
-      safeSet(STORAGE_KEYS.offlineQueue, queue);
-    } catch (e) {
-      console.warn("[Arkik] _enqueueOfflineBooking error:", e);
-    }
-  },
-
-  async syncOfflineQueue() {
-    if (!apiEnabled() || !ArkikApi.isOnline()) return { synced: 0 };
-    let queue = safeParse(STORAGE_KEYS.offlineQueue, []);
-    if (!Array.isArray(queue) || queue.length === 0) return { synced: 0 };
-    let synced = 0;
-    const remaining = [];
-    for (const item of queue) {
-      // 4. VALIDACIÓN DE ESQUEMA Y ANTI-STORED XSS EN COLA (previa a leer/sincronizar)
-      const queueRecordCheck = Object.assign({}, (item && item.payload) || {}, {
-        code: item && (item.bookingCode || (item.payload && item.payload.code))
-      });
-      if (!item || !item.payload || !validateBookingSchema(queueRecordCheck)) {
-        console.warn("[Arkik Security] Registro corrupto o malicioso descartado de offlineQueue:", item);
-        continue;
-      }
-      item.payload.clientName = queueRecordCheck.clientName;
-      item.payload.sinpeRef = queueRecordCheck.sinpeRef;
-      item.payload.referenceSinpe = queueRecordCheck.referenceSinpe;
-      try {
-        const res = await ArkikApi.createBooking(item.payload, item.idempotencyKey);
-        if (res && res.ok && res.data && res.data.booking) {
-          synced++;
-          const serverBooking = res.data.booking;
-          const local = this.get(item.bookingCode);
-          if (local) {
-            Object.assign(local, serverBooking, { isOfflineDegraded: false, syncStatus: "synced" });
-          } else {
-            this._data.unshift(serverBooking);
-          }
-        } else if (res && (res.code === "day_full" || res.code === "slot_taken" || res.status === 409)) {
-          console.warn("[Arkik] Conflicto al sincronizar reserva offline diferida:", res.message);
-        } else {
-          remaining.push(item);
-        }
-      } catch (err) {
-        remaining.push(item);
-      }
-    }
-    safeSet(STORAGE_KEYS.offlineQueue, remaining);
-    if (synced > 0) {
-      this.persist();
-      CloudSync.notify("bookings");
-    }
-    return { synced: synced, remaining: remaining.length };
   },
 
   get(code) {
@@ -2867,7 +2751,7 @@ const CloudSync = {
   },
 
   configure() {
-    this._enabled = apiEnabled() && !isStaticPreviewHost();
+    this._enabled = apiEnabled();
     this._driver = this._enabled ? "arkik-api" : "local";
   },
 
@@ -2917,9 +2801,6 @@ const CloudSync = {
     }, { passive: true });
 
     window.addEventListener("online", function () {
-      if (typeof BookingStore !== "undefined" && BookingStore.syncOfflineQueue) {
-        BookingStore.syncOfflineQueue().catch(function () { });
-      }
       self.refresh("online").catch(function () { });
     }, { passive: true });
 
@@ -2980,7 +2861,7 @@ const CloudSync = {
    * @returns {Promise<boolean>} true si el servidor respondió a tiempo.
    */
   async refresh(reason) {
-    if (!this._enabled || isStaticPreviewHost()) return false;
+    if (!this._enabled) return false;
     if (this._busy) { this._queued = true; return false; }
     this._busy = true;
     try {
@@ -3004,12 +2885,7 @@ const CloudSync = {
         }
       }
 
-      // 2) Reconciliar cola offline ANTES de hidratar reservas para no sobrescribir cambios locales
-      if (ok && typeof BookingStore !== "undefined" && BookingStore.syncOfflineQueue) {
-        await BookingStore.syncOfflineQueue().catch(function () { });
-      }
-
-      // 3) Reservas: cuando hay sesión de admin activa, bajar lista autoritativa preservando pendientes locales
+      // 2) Reservas: cuando hay sesión de admin activa, bajar lista autoritativa
       if (ok && this._adminSessionActive()) {
         const bookings = await BookingStore.hydrate(true);
         if (bookings && bookings.ok === false) {
@@ -3027,7 +2903,6 @@ const CloudSync = {
         this._refreshUI();
       } else if (
         failCode === "network" &&
-        !isStaticPreviewHost() &&
         Date.now() - this._netToastAt > 30000 &&
         typeof showToast === "function"
       ) {
@@ -3089,13 +2964,12 @@ const CloudSync = {
 
   // API pública — pull: baja el estado remoto y refresca la UI.
   async pull() {
-    if (isStaticPreviewHost()) return false;
     return this.refresh("all");
   },
 
   // API pública — push: fuerza una revalidación completa.
   async push() {
-    if (!this._enabled || isStaticPreviewHost()) return false;
+    if (!this._enabled) return false;
     this._dirty = true;
     if (this._debounce) { clearTimeout(this._debounce); this._debounce = null; }
     return this.refresh("all");
@@ -3413,53 +3287,13 @@ const SecurityModule = {
   },
 
   /**
-   * Static preview local PIN fallback (GitHub Pages / Cloudflare Pages / localhost / file:).
-   * Accepts:
-   *  - '2580' -> 'owner'
-   *  - '1234' -> 'it'
-   * Uses safe direct comparison wrapped in try/catch (never depends on crypto.subtle).
-   * Clears residual lockout keys on success and applies UI rate limiting on failure.
-   */
-  verifyLocal(roleId, pin) {
-    try {
-      const rawPin = (pin === undefined) ? roleId : pin;
-      const pinValue = this.normalizePin(String(rawPin || "").replace(/\s+/g, "").trim());
-      const localPinRoles = {
-        "2580": "owner",
-        "1234": "it"
-      };
-      const matchedRole = Object.prototype.hasOwnProperty.call(localPinRoles, pinValue)
-        ? localPinRoles[pinValue]
-        : null;
-
-      if (matchedRole) {
-        this.clearLockState();
-        return {
-          ok: true,
-          status: 200,
-          role: matchedRole,
-          source: "local",
-          expiresAt: new Date(Date.now() + (ADMIN_CONFIG.sessionTimeoutMs || 900000)).toISOString()
-        };
-      }
-    } catch (err) {
-      console.warn("[Arkik] verifyLocal:", err && err.message ? err.message : err);
-    }
-
-    const failState = this.registerFailedAttempt(Date.now(), {
-      message: "Credenciales inválidas"
-    });
-    return Object.assign({ status: 401, infraError: false, source: "local" }, failState);
-  },
-
-  /**
-   * Hybrid admin authentication:
-   * 1. Primary path: POST /api/admin/login with `{ role, pin }`.
-   * 2. Static preview fallback (`verifyLocal`): triggered strictly on GitHub Pages
-   *    (`*.github.io`) or static-hosting HTTP 404/405 without structured API error.
-   * 3. Production / full-stack fail-closed: on non-GitHub-Pages origins, HTTP 503,
-   *    5xx, network errors, and HTML hijack responses return `infraError: true`
-   *    without incrementing failed attempts.
+   * Autenticación Zero-Trust delegada exclusivamente al servidor:
+   * 1. Sanitiza el PIN y ejecuta POST /api/admin/login con `{ role, pin }`.
+   * 2. Ante HTTP 200 válido, limpia el estado de bloqueo y devuelve el rol confirmado.
+   * 3. Ante 401/403 incrementa el contador local con mensaje "Credenciales inválidas".
+   * 4. Ante 429 sincroniza el tiempo de espera del servidor.
+   * 5. Ante 503, 5xx, 404, 405, HTML o fallo de red (status 0), falla cerrado con
+   *    `infraError: true` sin incrementar intentos fallidos ni degradar a PIN local.
    */
   async verifyPin(roleId, pin) {
     this.purgeExpiredLockout();
@@ -3489,13 +3323,7 @@ const SecurityModule = {
       };
     }
 
-    const selectedRole = (roleId === "it" || roleId === "tech") ? "it" : "owner";
-    const staticPreviewHost = isStaticPreviewHost();
-
     if (typeof API_CONFIG !== "undefined" && API_CONFIG && API_CONFIG.enabled === false) {
-      if (staticPreviewHost) {
-        return this.verifyLocal(selectedRole, pinValue);
-      }
       return {
         ok: false,
         status: 0,
@@ -3506,6 +3334,7 @@ const SecurityModule = {
       };
     }
 
+    const selectedRole = (roleId === "it" || roleId === "tech") ? "it" : "owner";
     const base = (typeof API_CONFIG !== "undefined" && API_CONFIG && typeof API_CONFIG.baseUrl === "string")
       ? API_CONFIG.baseUrl.replace(/\/+$/, "")
       : "";
@@ -3537,28 +3366,7 @@ const SecurityModule = {
         try { payload = JSON.parse(text); } catch (parseErr) { payload = null; }
       }
 
-      const isHtmlResponse = payload === null && (
-        contentType.includes("text/html") || /^\s*<!doctype|^\s*<html/i.test(text || "")
-      );
-      const hasStructuredApiError = Boolean(
-        payload && typeof payload === "object" && payload.error && typeof payload.error === "object"
-      );
-      const isStaticHttpFallback = isStaticHostingStatus(response.status) && !hasStructuredApiError;
-
-      if (
-        isStaticHttpFallback ||
-        (staticPreviewHost && (
-          isStaticHostingStatus(response.status) ||
-          isHtmlResponse ||
-          response.status === 503 ||
-          response.status >= 500 ||
-          (response.status === 200 && (!payload || typeof payload !== "object"))
-        ))
-      ) {
-        return this.verifyLocal(selectedRole, pinValue);
-      }
-
-      if (isHtmlResponse) {
+      if (payload === null && (contentType.includes("text/html") || /^\s*<!doctype|^\s*<html/i.test(text || ""))) {
         return {
           ok: false,
           status: response.status || 502,
@@ -3631,11 +3439,11 @@ const SecurityModule = {
         };
       }
 
-      // 503 (DB no configurada / migración pendiente), 404 (API no montada), 5xx -> NUNCA contar como fallo de PIN
+      // 503 (DB no configurada / migración pendiente), 404/405 (API no montada), 5xx -> NUNCA contar como fallo de PIN
       let infraMsg = errObj.message;
       if (!infraMsg) {
-        if (response.status === 404) {
-          infraMsg = "Endpoint de autenticación (/api/admin/login) no disponible (404). Verificá el servidor.";
+        if (response.status === 404 || response.status === 405) {
+          infraMsg = `Endpoint de autenticación (/api/admin/login) no disponible (${response.status}). Verificá el servidor.`;
         } else if (response.status === 503) {
           infraMsg = "Servicio de autenticación o base de datos no disponible (503).";
         } else {
@@ -3651,9 +3459,6 @@ const SecurityModule = {
         message: infraMsg
       };
     } catch (networkErr) {
-      if (staticPreviewHost) {
-        return this.verifyLocal(selectedRole, pinValue);
-      }
       return {
         ok: false,
         status: 0,
@@ -3732,9 +3537,23 @@ class CartState {
 
   get isNonGam() {
     if (!this.province) return false;
-    if (!GAM_PROVINCES.includes(this.province)) return true;
+    const hasStorageCfg = typeof StorageEngine !== "undefined" && typeof StorageEngine.getConfig === "function";
+    const cfgGam = hasStorageCfg ? StorageEngine.getConfig("gamProvinces", null) : null;
+    const gamProvinces = Array.isArray(cfgGam) && cfgGam.length > 0
+      ? cfgGam
+      : (typeof GAM_PROVINCES !== "undefined" && Array.isArray(GAM_PROVINCES)
+        ? GAM_PROVINCES
+        : DEFAULT_GAM_PROVINCES_FALLBACK);
+    if (!gamProvinces.includes(this.province)) return true;
     if (!this.canton) return false;
-    return (NON_GAM_EXCEPTIONS[this.province] || []).includes(this.canton);
+    const cfgExceptions = hasStorageCfg ? StorageEngine.getConfig("nonGamExceptions", null) : null;
+    const exceptions = (cfgExceptions && typeof cfgExceptions === "object" && !Array.isArray(cfgExceptions))
+      ? cfgExceptions
+      : (typeof NON_GAM_EXCEPTIONS !== "undefined" && NON_GAM_EXCEPTIONS && typeof NON_GAM_EXCEPTIONS === "object"
+        ? NON_GAM_EXCEPTIONS
+        : DEFAULT_NON_GAM_EXCEPTIONS_FALLBACK);
+    const cantonExceptions = exceptions[this.province];
+    return Array.isArray(cantonExceptions) ? cantonExceptions.includes(this.canton) : false;
   }
 
   get locationKnown() {
@@ -3919,6 +3738,11 @@ function timeToNumber(hhmm) {
   return h + (m / 60);
 }
 
+// Límite máximo explícito de iteraciones por cálculo de disponibilidad:
+// evita cualquier bucle desbocado en el cálculo de fechas/disponibilidad.
+// Los objetos Date se tratan como inmutables (nunca se mutan in situ).
+const DATE_COMPUTE_MAX_ITER = 1024;
+
 /**
  * Versión pura de la regla de bloqueo a partir de una lista de horas
  * reservadas ("HH:MM"). Espejo exacto de computeBlockedTimes y de
@@ -3933,16 +3757,21 @@ function blockedTimesFromBookedTimes(bookedTimes) {
   const blocked = new Set();
   const times = Array.isArray(bookedTimes) ? bookedTimes : [];
   if (times.length >= 2) {
-    TimeSlots.forEach(t => blocked.add(t));
+    let it = 0;
+    for (let ti = 0; ti < TimeSlots.length && it < DATE_COMPUTE_MAX_ITER; ti++, it++) {
+      blocked.add(TimeSlots[ti]);
+    }
     return blocked;
   }
   if (times.length === 1) {
     const t = timeToNumber(times[0]);
     if (t !== null) {
-      TimeSlots.forEach(slot => {
+      let it = 0;
+      for (let si = 0; si < TimeSlots.length && it < DATE_COMPUTE_MAX_ITER; si++, it++) {
+        const slot = TimeSlots[si];
         const s = timeToNumber(slot);
         if (s >= t - TIME_BUFFER_HOURS && s <= t + TIME_BUFFER_HOURS) blocked.add(slot);
-      });
+      }
     }
   }
   return blocked;
@@ -3972,13 +3801,15 @@ function computeBlockedTimes(iso) {
     const t = timeToNumber(bookings[0].selectedTime);
     // Si la reserva no tiene hora asignada (reserva antigua), no bloqueamos nada.
     if (t !== null) {
-      TimeSlots.forEach(slot => {
+      let it = 0;
+      for (let si = 0; si < TimeSlots.length && it < DATE_COMPUTE_MAX_ITER; si++, it++) {
+        const slot = TimeSlots[si];
         const s = timeToNumber(slot);
         // Bloquea la franja dentro del margen ±5h alrededor de la hora reservada.
         if (s >= t - TIME_BUFFER_HOURS && s <= t + TIME_BUFFER_HOURS) {
           blocked.add(slot);
         }
-      });
+      }
     }
   }
   return blocked;
@@ -4022,7 +3853,13 @@ function validateSlotAvailability(dateISO, timeSlot) {
 
   // Capacidad del día: el servidor manda (remainingSlots de detail/capacity)
   // y el conteo local solo queda como estimación heredada.
-  if (AvailabilityManager.remainingSlots(dateISO) <= 0) {
+  // Si remainingSlots devuelve undefined, null o NaN, se rechaza fail-closed
+  // (evita que undefined <= 0 sea false y deje pasar silenciosamente).
+  const remaining = AvailabilityManager.remainingSlots(dateISO);
+  if (typeof remaining !== "number" || !Number.isFinite(remaining)) {
+    return fail("availability_unverified", "Disponibilidad pendiente de sincronización. Intenta de nuevo en unos segundos.");
+  }
+  if (remaining <= 0) {
     return fail("day_full", "Este día ya no tiene cupos disponibles.");
   }
 
@@ -4185,18 +4022,24 @@ const CalendarModule = {
     this.selectedDate = "";
   },
 
-  // Calcula límites de fecha según reglas operativas
-  getThresholds() {
-    const now = new Date();
-    // 72 horas (3 días) de antelación mínima obligatoria
-    const minBookingDate = new Date(now.getTime() + LOGISTICS_CONFIG.minNoticeHours * 3600 * 1000);
-    const minISO = isoOf(minBookingDate);
+  // Calcula límites de fecha según reglas operativas en hora oficial de Costa Rica (UTC-6, sin DST).
+  // Alineado 100% con api/_lib/logic.js (assertCapacity).
+  getThresholds(referenceNow) {
+    const refMs = referenceNow instanceof Date && !Number.isNaN(referenceNow.getTime())
+      ? referenceNow.getTime()
+      : (typeof referenceNow === "number" && Number.isFinite(referenceNow) ? referenceNow : Date.now());
+    const minNoticeHours = Number(LOGISTICS_CONFIG && LOGISTICS_CONFIG.minNoticeHours) >= 0
+      ? Number(LOGISTICS_CONFIG.minNoticeHours)
+      : 72;
+    const maxHorizonDays = Number(LOGISTICS_CONFIG && LOGISTICS_CONFIG.maxHorizonDays) >= 0
+      ? Number(LOGISTICS_CONFIG.maxHorizonDays)
+      : 365;
 
-    // 365 días horizonte máximo
-    const maxBookingDate = new Date(now.getTime() + LOGISTICS_CONFIG.maxHorizonDays * 24 * 3600 * 1000);
-    const maxISO = isoOf(maxBookingDate);
+    const nowISO = crIsoOf(refMs);
+    const minISO = crIsoOf(refMs + minNoticeHours * 3600 * 1000);
+    const maxISO = crIsoOf(refMs + maxHorizonDays * 24 * 3600 * 1000);
 
-    return { nowISO: isoOf(now), minISO, maxISO };
+    return { nowISO, minISO, maxISO };
   },
 
   render() {
@@ -4324,6 +4167,9 @@ const CalendarModule = {
     if (override === "disabled") return { css: "ark-cal-day--disabled", selectable: false };
 
     const remaining = AvailabilityManager.remainingSlots(iso);
+    if (typeof remaining !== "number" || !Number.isFinite(remaining)) {
+      return { css: "ark-cal-day--soldout", selectable: false };
+    }
     if (remaining >= 2) {
       return { css: "ark-cal-day--available", selectable: true };
     }
@@ -4852,10 +4698,7 @@ const AdminModule = {
       //    y se cierra automáticamente en openPortal() solo cuando el dashboard respondió 200.
       if (pin) pin.value = "";
       this.clearAuthError();
-      const hydrated = await this.loadProtectedAdminData(grantedRole, {
-        keepLoginOpenOnError: true,
-        localFallback: result.source === "local"
-      });
+      const hydrated = await this.loadProtectedAdminData(grantedRole, { keepLoginOpenOnError: true });
       this.enablePinUI(true);
       if (!hydrated || !hydrated.ok) {
         if (pin) pin.focus();
@@ -4942,44 +4785,6 @@ const AdminModule = {
 
     if (!validPayload) {
       const status = response ? response.status : 0;
-      const staticPreviewHost = isStaticPreviewHost();
-      const hasStructuredApiError = Boolean(
-        payload && typeof payload === "object" && payload.error && typeof payload.error === "object"
-      );
-      const isStaticHttp = isStaticHostingStatus(status) && !hasStructuredApiError;
-      const canDegradeLocally =
-        Boolean(options && options.localFallback) ||
-        isStaticHttp ||
-        (staticPreviewHost && status !== 401 && status !== 403);
-
-      if (canDegradeLocally) {
-        if (typeof BookingStore !== "undefined" && typeof BookingStore.load === "function") {
-          BookingStore.load();
-        }
-        if (typeof PriceManager !== "undefined" && typeof PriceManager.load === "function") {
-          PriceManager.load();
-        }
-        if (typeof AvailabilityManager !== "undefined" && typeof AvailabilityManager.load === "function") {
-          AvailabilityManager.load();
-        }
-
-        const grantedRole = requestedRole;
-        if (this.role !== grantedRole) this.setRole(grantedRole);
-        this.role = grantedRole;
-        ADMIN_SESSION.role = grantedRole;
-        ADMIN_SESSION.token = generateBookingCode();
-        ADMIN_SESSION.createdAt = Date.now();
-        ADMIN_SESSION.lastActivity = Date.now();
-        this.persistSession();
-        AuditLog.recordLogin(grantedRole);
-        this.serverStats = null;
-        this.serverAuditEvents = [];
-
-        this.openPortal();
-        showToast(`Sesión iniciada correctamente · ${ADMIN_CONFIG.roles[grantedRole].label}.`, "success");
-        return { ok: true, role: grantedRole, source: "local" };
-      }
-
       const errMsg = (payload && payload.error && payload.error.message) ? payload.error.message : "";
       if (keepLoginOpenOnError) {
         this.clearSession();
@@ -5392,18 +5197,18 @@ const AdminModule = {
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="min-w-0">
               <p class="text-[11px] font-semibold tracking-wider text-purple-300/80 uppercase mb-1">Balance Total &amp; Proyección</p>
-              <p class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight font-sans mb-2">${formatCRC(projected)}</p>
+              <p class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight font-mono tabular-nums mb-2">${formatCRC(projected)}</p>
             </div>
             <span class="px-3 py-1.5 rounded-lg bg-purple-500/10 border border-purple-500/30 text-purple-300 text-[11px] font-semibold whitespace-nowrap">${periodLabel}</span>
           </div>
           <div class="grid grid-cols-2 gap-3 mt-4">
             <div class="px-3.5 py-2.5 rounded-xl bg-emerald-500/[0.07] border border-emerald-500/20">
               <p class="text-[10px] font-semibold tracking-wider text-emerald-300/80 uppercase">Cobrado vía SINPE</p>
-              <p class="text-base sm:text-lg font-extrabold text-emerald-300 tracking-tight font-sans tabular-nums">${formatCRC(validatedDeposits)}</p>
+              <p class="text-base sm:text-lg font-extrabold text-emerald-400 tracking-tight font-mono tabular-nums">${formatCRC(validatedDeposits)}</p>
             </div>
             <div class="px-3.5 py-2.5 rounded-xl bg-amber-500/[0.07] border border-amber-500/20">
               <p class="text-[10px] font-semibold tracking-wider text-amber-300/80 uppercase">Pendiente por Cobrar</p>
-              <p class="text-base sm:text-lg font-extrabold text-amber-300 tracking-tight font-sans tabular-nums">${formatCRC(receivable)}</p>
+              <p class="text-base sm:text-lg font-extrabold text-amber-300 tracking-tight font-mono tabular-nums">${formatCRC(receivable)}</p>
             </div>
           </div>
         </div>`;
@@ -5459,11 +5264,11 @@ const AdminModule = {
           <div class="mt-4 space-y-1.5 text-[11px]">
             <div class="flex items-center justify-between">
               <span class="flex items-center gap-2 text-slate-400"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-400 inline-block"></span> Cobrado vía SINPE</span>
-              <span class="font-bold text-emerald-300 tabular-nums">${formatCRC(validatedDeposits)}</span>
+              <span class="font-mono font-bold text-emerald-400 tabular-nums">${formatCRC(validatedDeposits)}</span>
             </div>
             <div class="flex items-center justify-between">
               <span class="flex items-center gap-2 text-slate-400"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block"></span> Pendiente por Cobrar</span>
-              <span class="font-bold text-amber-300 tabular-nums">${formatCRC(receivable)}</span>
+              <span class="font-mono font-bold text-amber-300 tabular-nums">${formatCRC(receivable)}</span>
             </div>
           </div>
         </div>`;
@@ -5482,7 +5287,7 @@ const AdminModule = {
               <span class="text-[11px] font-bold tracking-widest text-white/70">ARKIK</span>
             </div>
             <p class="text-[10px] font-semibold tracking-wider text-purple-300/80 uppercase mb-0.5">Balance Activo</p>
-            <p class="text-xl sm:text-2xl font-extrabold text-white tracking-tight font-sans mb-4">${formatCRC(activeBalance)}</p>
+            <p class="text-xl sm:text-2xl font-extrabold text-white tracking-tight font-mono tabular-nums mb-4">${formatCRC(activeBalance)}</p>
             <div class="flex items-end justify-between">
               <div>
                 <p class="text-[10px] text-white/50 uppercase tracking-wider">Propietario</p>
@@ -5525,7 +5330,7 @@ const AdminModule = {
                 <p class="text-[10px] text-slate-500 truncate">${formatDisplayDate(b.selectedDate)}${b.selectedTime ? " · " + sanitizeInput(b.selectedTime) : ""}</p>
               </div>
               <div class="text-right shrink-0">
-                <p class="text-xs font-semibold text-white tabular-nums">${formatCRC(b.granTotal)}</p>
+                <p class="text-xs font-mono font-semibold text-white tabular-nums">${formatCRC(b.granTotal)}</p>
                 <p class="text-[10px] flex items-center justify-end gap-1 text-slate-400"><span class="w-1.5 h-1.5 rounded-full ${statusDot} inline-block"></span>${statusLabel}</p>
               </div>
             </div>`;
@@ -5585,7 +5390,7 @@ const AdminModule = {
           <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Saldos Por Cobrar en Escena</span>
           <span class="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-mono text-cyan-300">Día del Evento</span>
         </div>
-        <p class="font-mono text-emerald-400 font-bold text-lg sm:text-xl tabular-nums tracking-tight">${formatCRC(pendingBalances)}</p>
+        <p class="font-mono text-cyan-300 font-bold text-lg sm:text-xl tabular-nums tracking-tight">${formatCRC(pendingBalances)}</p>
         <p class="text-[10px] text-slate-400 mt-1">${balanceEventsCount} evento(s) por liquidar 50% restante</p>
       </div>
 
@@ -5602,7 +5407,7 @@ const AdminModule = {
             ${pendingApprovalCount > 0 ? "Por Validar" : "Al Día"}
           </span>
         </div>
-        <p class="font-mono text-emerald-400 font-bold text-lg sm:text-xl tabular-nums tracking-tight">${pendingApprovalCount} <span class="text-xs font-normal text-slate-400">${pendingApprovalCount === 1 ? "reserva" : "reservas"}</span></p>
+        <p class="font-mono ${pendingApprovalCount > 0 ? "text-amber-300" : "text-emerald-400"} font-bold text-lg sm:text-xl tabular-nums tracking-tight">${pendingApprovalCount} <span class="text-xs font-normal text-slate-400">${pendingApprovalCount === 1 ? "reserva" : "reservas"}</span></p>
         <p class="text-[10px] text-slate-400 mt-1">${pendingApprovalCount > 0 ? "Click para revisar depósitos SINPE" : "Sin aprobaciones pendientes"}</p>
       </div>
     `;
@@ -5687,7 +5492,8 @@ const AdminModule = {
     }
     const localBookings = BookingStore.getBookingsForDate(iso).length;
     const remaining = AvailabilityManager.remainingSlots(iso);
-    const occupied = Math.max(localBookings, DEFAULT_MAX_EVENTS_PER_DAY - remaining);
+    const safeRemaining = (typeof remaining === "number" && Number.isFinite(remaining)) ? remaining : 0;
+    const occupied = Math.max(localBookings, DEFAULT_MAX_EVENTS_PER_DAY - safeRemaining);
     const count = Math.min(DEFAULT_MAX_EVENTS_PER_DAY, occupied);
     if (count === 0) return { key: "libre", label: "Libre", dot: "cal-dot--green" };
     if (count === 1) return { key: "parcial", label: "Parcial", dot: "cal-dot--yellow" };
@@ -5702,7 +5508,7 @@ const AdminModule = {
     this.calCursor = cursor;
     const [y, m] = cursor.split("-").map(Number);
     if (monthEl) monthEl.textContent = `${CALENDAR_LOCALE.months[m - 1]} ${y}`;
-    const today = isoOf(new Date());
+    const today = crIsoOf(Date.now());
     const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7; // Semana inicia en lunes
     const daysInMonth = new Date(y, m, 0).getDate();
     const cells = [];
@@ -5755,36 +5561,95 @@ const AdminModule = {
       : st.key === "agotado" ? "status-badge--soldout"
         : st.key === "parcial" ? "status-badge--pendiente"
           : "status-badge--confirmada";
-    const rows = bookings.length ? bookings.map(b => {
-      const service = CATALOG_SERVICES.find(s => s.id === b.serviceId);
-      const setup = sanitizeInput(service ? service.setup_display : (b.setupDisplay || "2h antes"));
-      const teardown = sanitizeInput(service ? service.teardown_display : (b.teardownDisplay || "1h después"));
-      return `
-      <div class="p-3 rounded-xl bg-black/30 border border-white/5 space-y-1">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="font-mono font-extrabold text-purple-300 text-xs">${sanitizeInput(b.code)}</span>
-          <span class="status-badge status-badge--${b.status}">${BOOKING_STATUSES[b.status] || sanitizeInput(b.status)}</span>
-        </div>
-        <p class="text-sm font-bold text-white">${sanitizeInput(b.clientName)}</p>
-        <p class="text-[11px] text-gray-400">${sanitizeInput(b.serviceName)}${b.eventType ? " · " + sanitizeInput(b.eventType) : ""}${b.selectedTime ? " · " + sanitizeInput(b.selectedTime) : ""}</p>
-        <p class="text-[11px] text-gray-500">Logística: Montaje ${setup} · Desmontaje ${teardown}</p>
-        <p class="text-[11px] text-gray-500">${sanitizeInput(b.canton)}, ${sanitizeInput(b.province)}</p>
-        <p class="text-[11px] text-gray-500">Contacto: ${sanitizeInput(b.clientPhone)}${b.clientEmail ? " · " + sanitizeInput(b.clientEmail) : ""}</p>
-        <p class="text-[11px] text-gray-500">Ref. SINPE: <span class="font-mono font-bold text-cyan-300">${b.sinpeRef ? sanitizeInput(b.sinpeRef) : "S/N"}</span></p>
-      </div>`;
-    }).join("") : `<p class="text-xs text-gray-500 text-center py-4">Sin eventos. Día libre.</p>`;
 
     sheet.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
           <span class="text-[10px] font-bold text-pink-400 uppercase tracking-widest">Logística del Día</span>
-          <h5 class="text-sm font-bold text-white">${formatDisplayDate(iso)} · ${weekday}</h5>
+          <h5 class="text-sm font-bold text-white" data-day-sheet-title></h5>
         </div>
-        <span class="status-badge ${chipClass}">${st.label}</span>
+        <span class="status-badge ${chipClass}" data-day-sheet-chip></span>
         <button type="button" data-day-sheet-close onclick="AdminModule.calSelectedDay = ''; AdminModule.hideDaySheet();"
           class="admin-act-btn admin-act-btn--neutral">Cerrar</button>
       </div>
-      <div class="space-y-2 mt-3">${rows}</div>`;
+      <div class="space-y-2 mt-3" data-day-sheet-rows></div>`;
+
+    const titleEl = sheet.querySelector("[data-day-sheet-title]");
+    if (titleEl) titleEl.textContent = `${formatDisplayDate(iso)} · ${weekday}`;
+    const chipEl = sheet.querySelector("[data-day-sheet-chip]");
+    if (chipEl) chipEl.textContent = st.label;
+
+    const rowsWrap = sheet.querySelector("[data-day-sheet-rows]");
+    if (rowsWrap) {
+      if (!bookings.length) {
+        const emptyP = document.createElement("p");
+        emptyP.className = "text-xs text-gray-500 text-center py-4";
+        emptyP.textContent = "Sin eventos. Día libre.";
+        rowsWrap.appendChild(emptyP);
+      } else {
+        bookings.forEach((b) => {
+          const service = CATALOG_SERVICES.find(s => s.id === b.serviceId);
+          const setup = service ? service.setup_display : (b.setupDisplay || "2h antes");
+          const teardown = service ? service.teardown_display : (b.teardownDisplay || "1h después");
+          const safeStatusClass = sanitizeBookingStatusClass(b.status);
+          const statusLabel = (BOOKING_STATUSES && BOOKING_STATUSES[safeStatusClass]) || String(b.status || safeStatusClass);
+
+          const card = document.createElement("div");
+          card.className = "p-3 rounded-xl bg-black/30 border border-white/5 space-y-1";
+
+          const topRow = document.createElement("div");
+          topRow.className = "flex flex-wrap items-center gap-2";
+
+          const codeSpan = document.createElement("span");
+          codeSpan.className = "font-mono font-extrabold text-purple-300 text-xs";
+          codeSpan.textContent = String(b.code || "");
+
+          const statusSpan = document.createElement("span");
+          statusSpan.className = `status-badge status-badge--${safeStatusClass}`;
+          statusSpan.textContent = statusLabel;
+
+          topRow.appendChild(codeSpan);
+          topRow.appendChild(statusSpan);
+          card.appendChild(topRow);
+
+          const clientP = document.createElement("p");
+          clientP.className = "text-sm font-bold text-white";
+          clientP.textContent = String(b.clientName || "");
+          card.appendChild(clientP);
+
+          const svcP = document.createElement("p");
+          svcP.className = "text-[11px] text-gray-400";
+          svcP.textContent = `${String(b.serviceName || "")}${b.eventType ? " · " + String(b.eventType) : ""}${b.selectedTime ? " · " + String(b.selectedTime) : ""}`;
+          card.appendChild(svcP);
+
+          const logP = document.createElement("p");
+          logP.className = "text-[11px] text-gray-500";
+          logP.textContent = `Logística: Montaje ${String(setup)} · Desmontaje ${String(teardown)}`;
+          card.appendChild(logP);
+
+          const locP = document.createElement("p");
+          locP.className = "text-[11px] text-gray-500";
+          locP.textContent = `${String(b.canton || "")}, ${String(b.province || "")}`;
+          card.appendChild(locP);
+
+          const contactP = document.createElement("p");
+          contactP.className = "text-[11px] text-gray-500";
+          contactP.textContent = `Contacto: ${String(b.clientPhone || "")}${b.clientEmail ? " · " + String(b.clientEmail) : ""}`;
+          card.appendChild(contactP);
+
+          const sinpeP = document.createElement("p");
+          sinpeP.className = "text-[11px] text-gray-500";
+          sinpeP.textContent = "Ref. SINPE: ";
+          const sinpeCode = document.createElement("span");
+          sinpeCode.className = "font-mono font-bold text-cyan-300";
+          sinpeCode.textContent = b.sinpeRef ? String(b.sinpeRef) : "S/N";
+          sinpeP.appendChild(sinpeCode);
+          card.appendChild(sinpeP);
+
+          rowsWrap.appendChild(card);
+        });
+      }
+    }
     sheet.classList.remove("hidden");
   },
 
@@ -5799,7 +5664,7 @@ const AdminModule = {
     const input = document.getElementById("admin-resched-date");
     if (input) {
       input.value = "";
-      input.min = isoOf(new Date(Date.now() + 3 * 86400000)); // antelación mínima 72 h
+      input.min = CalendarModule.getThresholds().minISO; // antelación mínima 72 h (CR UTC-6)
     }
     ModalController.open("adminRescheduleModal");
   },
@@ -5986,7 +5851,7 @@ const AdminModule = {
     };
     const probeHealthPing = async () => {
       const localLabel = `LOCAL · ${measureStorageLatency()}ms`;
-      if (typeof fetch !== "function" || !apiEnabled() || isStaticPreviewHost()) {
+      if (typeof fetch !== "function" || !apiEnabled()) {
         this._lastPingLabel = localLabel;
         paintTelemetry();
         return;
@@ -6146,8 +6011,8 @@ const AdminModule = {
     const rows = items.map(item => `
       <div class="admin-media-row flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-white/5 border border-white/10" data-media-id="${sanitizeInput(item.id)}">
         <div class="flex items-center gap-3 min-w-0">
-          <div class="w-12 h-12 rounded-xl overflow-hidden bg-black/50 flex-shrink-0 border border-white/15">
-            <img src="${sanitizeUrl(item.thumbnail)}" alt="${sanitizeInput(item.title)}" class="w-full h-full object-cover">
+          <div class="w-12 h-12 aspect-square rounded-xl overflow-hidden bg-black/50 flex-shrink-0 border border-white/15">
+            <img src="${sanitizeUrl(item.thumbnail)}" alt="${sanitizeInput(item.title)}" loading="lazy" decoding="async" width="96" height="96" class="w-full h-full object-cover">
           </div>
           <div class="min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
@@ -6742,8 +6607,8 @@ function bookingCard(b) {
   const isCancelled = b.status === "cancelada";
 
   const voucherThumbBadge = b.voucherImage
-    ? `<img src="${b.voucherImage}" alt="Miniatura SINPE" class="w-4 h-4 rounded object-cover border border-purple-400/50 shrink-0">`
-    : `<span>🖼️</span>`;
+    ? `<img src="${b.voucherImage}" alt="Miniatura SINPE" loading="lazy" decoding="async" width="16" height="16" class="w-4 h-4 rounded object-cover border border-purple-400/50 shrink-0">`
+    : `<svg class="w-4 h-4 text-purple-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>`;
   const voucherMissingWarn = hasVoucherAttached
     ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-mono">Adjunto</span>`
     : `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[9px] font-bold">⚠️ Sin adjunto</span>`;
@@ -6760,9 +6625,9 @@ function bookingCard(b) {
         <span>${formatDisplayDate(b.selectedDate)}${b.selectedTime ? " · " + sanitizeInput(b.selectedTime) : ""}</span>
       </span>
       <button type="button" data-action="preview-invoice" onclick="openInvoicePreview('${sanitizeInput(b.id || b.code)}')"
-        class="ml-auto rack-preview-btn bg-white/[0.04] border border-white/10 hover:border-purple-500/50 hover:bg-purple-500/10 text-slate-200 transition-all active:scale-95 px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2"
+        class="ml-auto rack-preview-btn min-h-[44px] bg-white/[0.04] hover:bg-white/[0.09] border border-white/15 hover:border-purple-400/50 text-slate-100 transition-all active:scale-95 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2"
         aria-label="Visualizar Pre-Factura de la reserva ${sanitizeInput(b.code)}">
-        <span aria-hidden="true">👁️</span>
+        <svg class="w-4 h-4 text-purple-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
         <span>Visualizar Pre-Factura</span>
       </button>
     </div>
@@ -6840,28 +6705,28 @@ function bookingCard(b) {
     <div class="owner-action-toolbar flex flex-wrap items-center gap-2 mt-3.5 pt-3 border-t border-white/10" role="toolbar" aria-label="Acciones de reserva ${sanitizeInput(b.code)}">
       <!-- 1. Validar Depósito SINPE (50%) -->
       <button type="button" data-action="confirm" ${isConfirmedOrDone ? "disabled" : ""}
-        class="glass-3d-btn glass-3d-success bg-white/[0.04] hover:bg-white/[0.08] border border-white/15 hover:border-purple-500/50 active:scale-95 transition-all rounded-xl px-5 py-2.5 font-semibold text-sm flex items-center gap-2 shadow-[0_4px_15px_rgba(0,0,0,0.2)] ${isConfirmedOrDone ? "opacity-60 cursor-default" : ""}">
+        class="glass-3d-btn glass-3d-success min-h-[44px] bg-white/[0.04] hover:bg-white/[0.09] border border-white/15 hover:border-emerald-400/50 active:scale-95 transition-all rounded-xl px-4 py-2.5 font-semibold text-xs sm:text-sm inline-flex items-center gap-2 shadow-[0_4px_15px_rgba(0,0,0,0.2)] ${isConfirmedOrDone ? "opacity-60 cursor-default" : ""}">
         <span>✅</span>
         <span>${isConfirmedOrDone ? "Depósito SINPE Validado (50%)" : "Validar Depósito SINPE (50%)"}</span>
       </button>
 
       <!-- 2. Rechazar / Cancelar -->
       <button type="button" data-action="cancel" ${isCancelled ? "disabled" : ""}
-        class="glass-3d-btn glass-3d-danger px-4 py-2.5 text-xs sm:text-sm flex items-center gap-2 ${isCancelled ? "opacity-50 cursor-default" : ""}">
+        class="glass-3d-btn glass-3d-danger min-h-[44px] px-4 py-2.5 text-xs sm:text-sm inline-flex items-center gap-2 ${isCancelled ? "opacity-50 cursor-default" : ""}">
         <span>❌</span>
         <span>Rechazar / Cancelar</span>
       </button>
 
       <!-- 3. Reprogramar -->
       <button type="button" data-action="reschedule"
-        class="glass-3d-btn glass-3d-info px-4 py-2.5 text-xs sm:text-sm flex items-center gap-2">
+        class="glass-3d-btn glass-3d-info min-h-[44px] px-4 py-2.5 text-xs sm:text-sm inline-flex items-center gap-2">
         <span>📅</span>
         <span>Reprogramar</span>
       </button>
 
       <!-- 4. Comprobante SINPE -->
       <button type="button" data-action="view"
-        class="glass-3d-btn glass-3d-purple px-4 py-2.5 text-xs sm:text-sm flex items-center gap-2">
+        class="min-h-[44px] bg-white/[0.04] hover:bg-white/[0.09] border border-white/15 hover:border-purple-400/45 text-slate-100 active:scale-95 transition-all rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold inline-flex items-center gap-2">
         ${voucherThumbBadge}
         <span>Comprobante SINPE</span>
         ${voucherMissingWarn}
@@ -6869,7 +6734,7 @@ function bookingCard(b) {
 
       <!-- 5. WhatsApp Compact Button -->
       <button type="button" data-action="whatsapp"
-        class="glass-3d-btn glass-3d-success px-4 py-2.5 text-xs sm:text-sm flex items-center gap-2 ml-auto">
+        class="glass-3d-btn glass-3d-success min-h-[44px] px-4 py-2.5 text-xs sm:text-sm inline-flex items-center gap-2 ml-auto">
         <span>💬</span>
         <span>WhatsApp</span>
       </button>
@@ -7406,7 +7271,8 @@ async function renderAndSaveAccountingPDF(booking, filename, statusOverride) {
   // Asegura precarga y decodificación completa del logo antes de rasterizar
   await preloadExecutiveImages(container);
 
-  if (window.html2pdf) {
+  if (typeof html2pdf !== "undefined" || typeof window.html2pdf === "function") {
+    const pdfEngine = typeof html2pdf !== "undefined" ? html2pdf : window.html2pdf;
     try {
       const opt = {
         margin: [8, 8, 8, 8],
@@ -7421,11 +7287,16 @@ async function renderAndSaveAccountingPDF(booking, filename, statusOverride) {
         },
         jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
       };
-      await window.html2pdf().set(opt).from(container).save();
+      await pdfEngine().set(opt).from(container).save();
       return true;
     } catch (err) {
       console.warn("[PDF Engine] html2pdf falló, recurriendo a impresión:", err);
+      if (typeof showToast === "function") {
+        showToast("No se pudo generar el PDF automáticamente. Abriendo vista de impresión alternativa...", "info");
+      }
     }
+  } else if (typeof showToast === "function") {
+    showToast("Librería PDF no disponible (posible fallo de CDN o bloqueador). Abriendo vista de impresión...", "info");
   }
 
   // Fallback si html2pdf no está presente o falla
@@ -7843,6 +7714,74 @@ function buildPreInvoiceCardHtml(b) {
  * Abre el visor interactivo A4 de Pre-Factura (#preInvoicePreviewModal)
  * garantizando que ArkikAssets.logoBase64 esté cargado sincrónicamente/previamente.
  */
+const _a4OrigStyle = new WeakMap();
+let _a4ScaleBound = false;
+
+/**
+ * Escala los documentos A4 (794 px) de las previsualizaciones para que, en
+ * pantallas < 820 px, la hoja completa se vea de borde a borde sin recortes
+ * horizontales: scale = min(1, (containerWidth - 24) / 794),
+ * transform-origin: top center, contenedor ajustado a la altura escalada.
+ */
+function rescaleA4Sheets() {
+  if (typeof document === "undefined" || typeof window === "undefined") return;
+  const cw = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0, 1);
+  const scale = Math.min(1, (cw - 24) / 794);
+  const sheetW = 794 * scale;
+  const sheetH = 1123 * scale;
+
+  for (const id of ["a4-canvas-container", "execReportCanvas"]) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const stage = el.parentElement;
+    if (!stage) continue;
+
+    if (scale < 1) {
+      if (!_a4OrigStyle.has(el)) _a4OrigStyle.set(el, el.getAttribute("style") || "");
+      if (stage.dataset.a4Wrap !== "1") {
+        const wrap = document.createElement("div");
+        wrap.dataset.a4Wrap = "1";
+        wrap.style.position = "relative";
+        wrap.style.display = "inline-block";
+        stage.insertBefore(wrap, el);
+        wrap.appendChild(el);
+      }
+      const wrap = el.parentElement;
+      wrap.style.width = sheetW + "px";
+      wrap.style.height = sheetH + "px";
+      wrap.style.overflow = "hidden";
+      el.classList.add("a4-sheet");
+      el.style.position = "absolute";
+      el.style.top = "0";
+      el.style.left = "50%";
+      el.style.transformOrigin = "top center";
+      el.style.transform = `translateX(-50%) scale(${scale})`;
+      el.style.width = "794px";
+      el.style.minHeight = "1123px";
+    } else {
+      if (stage.dataset.a4Wrap === "1") {
+        const wrap = el.parentElement;
+        stage.insertBefore(el, wrap);
+        wrap.remove();
+      }
+      el.style.position = "";
+      el.style.top = "";
+      el.style.left = "";
+      el.style.transformOrigin = "";
+      el.style.transform = "";
+      if (_a4OrigStyle.has(el)) {
+        el.setAttribute("style", _a4OrigStyle.get(el));
+        _a4OrigStyle.delete(el);
+      }
+    }
+  }
+
+  if (!_a4ScaleBound) {
+    _a4ScaleBound = true;
+    try { window.addEventListener("resize", rescaleA4Sheets, { passive: true }); } catch (e) { /* noop */ }
+  }
+}
+
 async function openPreInvoicePreviewModal(bookingPayload) {
   let b = null;
   if (bookingPayload && typeof bookingPayload === "object") {
@@ -7882,6 +7821,8 @@ async function openPreInvoicePreviewModal(bookingPayload) {
     ModalController.open("preInvoicePreviewModal");
     modal.classList.remove("hidden", "opacity-0", "pointer-events-none", "invisible");
     modal.classList.add("flex", "opacity-100", "pointer-events-auto", "visible");
+    // Escalado responsivo del A4 en móvil (< 820px).
+    rescaleA4Sheets();
   }
 }
 
@@ -8254,11 +8195,26 @@ async function triggerPreInvoicePDFDownload() {
   const normalizedCode = rawCode.startsWith("ARK-") ? rawCode : `ARK-${rawCode}`;
   booking.code = normalizedCode;
 
-  if (typeof html2pdf === "undefined") {
-    showToast("Librería PDF no disponible, abriendo impresión nativa...", "info");
+  if (typeof html2pdf === "undefined" && typeof window.html2pdf !== "function") {
+    showToast("Librería PDF no disponible (posible bloqueo de CDN). Abriendo impresión nativa...", "info");
     window.print();
     return;
   }
+
+  // ---- Captura aislada del nodo A4 (escala 1:1, width 794px, sin transform)
+  //      Se clona y se coloca fuera de pantalla para no mutar el DOM visible
+  //      ni capturar recortes/páginas en blanco en móvil ni GitHub Pages. ----
+  const snapshot = targetCanvas.cloneNode(true);
+  snapshot.style.width = "794px";
+  snapshot.style.minHeight = "1123px";
+  snapshot.style.transform = "none";
+  snapshot.style.position = "fixed";
+  snapshot.style.left = "-10000px";
+  snapshot.style.top = "0";
+  snapshot.style.visibility = "visible";
+  snapshot.style.pointerEvents = "none";
+  try { snapshot.removeAttribute("id"); } catch (e) { /* noop */ }
+  document.body.appendChild(snapshot);
 
   showToast("Generando PDF Oficial A4...", "info");
   targetCanvas.classList.add("pdf-exporting");
@@ -8269,7 +8225,7 @@ async function triggerPreInvoicePDFDownload() {
       image: { type: 'jpeg', quality: 1.0 },
       html2canvas: { scale: 2, useCORS: true, windowWidth: 794 },
       jsPDF: { unit: 'pt', format: 'a4', orientation: 'portrait' }
-    }).from(document.getElementById('a4-canvas-container')).save();
+    }).from(snapshot).save();
     showToast("¡PDF Oficial descargado con éxito!", "success");
   } catch (err) {
     console.error("[PDF Export Error]:", err);
@@ -8277,6 +8233,7 @@ async function triggerPreInvoicePDFDownload() {
     window.print();
   } finally {
     targetCanvas.classList.remove("pdf-exporting");
+    try { snapshot.remove(); } catch (e) { /* noop */ }
   }
 }
 
@@ -8523,14 +8480,21 @@ function sendBookingEmail(btnEl) {
     resetBtn();
   };
 
-  if (typeof window.emailjs === "undefined" || !serviceID || !templateID) {
-    simulate("configuración incompleta o SDK ausente");
+  if (typeof emailjs === "undefined" && typeof window.emailjs === "undefined") {
+    showToast("El servicio de correo (EmailJS) no pudo cargarse desde el CDN. Descarga tu Pre-Factura o envíala por WhatsApp.", "error");
+    resetBtn();
     return;
   }
 
+  if (!serviceID || !templateID) {
+    simulate("configuración incompleta");
+    return;
+  }
+
+  const emailClient = typeof emailjs !== "undefined" ? emailjs : window.emailjs;
   showToast("Enviando comprobante por correo...", "info");
 
-  window.emailjs.send(serviceID, templateID, payload)
+  emailClient.send(serviceID, templateID, payload)
     .then((res) => {
       if (res && (res.status === 200 || res.text)) {
         showToast("✉️ Comprobante enviado exitosamente a " + toEmail, "success");
@@ -8813,7 +8777,7 @@ async function openRackPreview(code) {
         ${booking.voucherImage ? `
         <div class="p-4 rounded-xl bg-white/5 border border-emerald-500/30">
           <p class="text-[10px] font-bold tracking-widest text-emerald-300/70 uppercase mb-2">Comprobante SINPE Adjunto ✅</p>
-          <img src="${booking.voucherImage}" alt="Comprobante SINPE" class="rounded-lg max-h-48 object-contain border border-emerald-500/30 cursor-pointer hover:opacity-80 transition-opacity" onclick="closeRackPreview(); AdminModule.openVoucherPreview('${booking.voucherImage}')" style="cursor:pointer;">
+          <img src="${booking.voucherImage}" alt="Comprobante SINPE" loading="lazy" decoding="async" class="rounded-lg max-h-48 object-contain border border-emerald-500/30 cursor-pointer hover:opacity-80 transition-opacity" onclick="closeRackPreview(); AdminModule.openVoucherPreview('${booking.voucherImage}')" style="cursor:pointer;">
         </div>` : booking.hasVoucher ? `
         <div class="p-4 rounded-xl bg-white/5 border border-amber-500/30">
           <p class="text-[10px] font-bold tracking-widest text-amber-300/70 uppercase mb-2">Comprobante SINPE no disponible ⚠️</p>
@@ -9135,8 +9099,9 @@ function exportOwnerReportPDF() {
     if (wrapper && wrapper.parentNode) wrapper.parentNode.removeChild(wrapper);
   };
 
-  if (!window.html2pdf) {
+  if (typeof html2pdf === "undefined" && !window.html2pdf) {
     cleanup();
+    showToast("Librería PDF no disponible (fallo de CDN o bloqueador). Abriendo vista de impresión...", "info");
     printFallback(container.innerHTML, `Reporte_Ejecutivo_${new Date().toISOString().slice(0, 10)}`);
     return;
   }
@@ -9392,6 +9357,9 @@ async function openExecutiveReportPreviewModal() {
 
   // 4. Las imágenes del documento deben estar decodificadas antes del clic de exportación.
   preloadExecutiveImages(canvas).catch(() => { });
+
+  // Escalado responsivo del A4 en móvil (< 820px).
+  rescaleA4Sheets();
 }
 
 /**
@@ -9417,10 +9385,29 @@ async function exportExecutiveReportPDF() {
     return;
   }
 
-  if (!window.html2pdf) {
+  if (typeof html2pdf === "undefined" && !window.html2pdf) {
+    if (typeof showToast === "function") {
+      showToast("Librería PDF no disponible (fallo de CDN o bloqueador). Abriendo vista de impresión...", "info");
+    }
     printFallback(canvas.innerHTML, `Reporte_Ejecutivo_${stamp}`);
     return;
   }
+
+  // ---- Captura aislada del nodo A4 (escala 1:1, width 794px, sin transform)
+  //      Se clona fuera de pantalla para no mutar el DOM visible ni recortar
+  //      el documento en móvil / GitHub Pages. ----
+  const snapshot = canvas.cloneNode(true);
+  snapshot.style.width = "794px";
+  snapshot.style.minWidth = "794px";
+  snapshot.style.maxWidth = "794px";
+  snapshot.style.transform = "none";
+  snapshot.style.position = "fixed";
+  snapshot.style.left = "-10000px";
+  snapshot.style.top = "0";
+  snapshot.style.visibility = "visible";
+  snapshot.style.pointerEvents = "none";
+  try { snapshot.removeAttribute("id"); } catch (e) { /* noop */ }
+  document.body.appendChild(snapshot);
 
   if (btn) {
     btn.disabled = true;
@@ -9434,14 +9421,14 @@ async function exportExecutiveReportPDF() {
   try {
     // Re-sincroniza el logo en el instante de la captura.
     if (typeof ArkikAssets !== "undefined" && ArkikAssets.logoBase64) {
-      const logo = canvas.querySelector("[data-exec-logo]");
+      const logo = snapshot.querySelector("[data-exec-logo]");
       if (logo) logo.src = ArkikAssets.logoBase64;
     }
 
-    await preloadExecutiveImages(canvas);
+    await preloadExecutiveImages(snapshot);
 
-    canvas.style.boxShadow = "none";
-    canvas.style.borderRadius = "0px";
+    snapshot.style.boxShadow = "none";
+    snapshot.style.borderRadius = "0px";
 
     await window.html2pdf().set({
       margin: 0,
@@ -9449,7 +9436,7 @@ async function exportExecutiveReportPDF() {
       image: { type: 'jpeg', quality: 0.98 },
       html2canvas: { scale: 2, useCORS: true, windowWidth: 794, scrollX: 0, scrollY: 0 },
       jsPDF: { unit: 'pt', format: 'a4', orientation: 'portrait' }
-    }).from(canvas).save();
+    }).from(snapshot).save();
 
     if (typeof showToast === "function") showToast("¡Reporte ejecutivo PDF exportado con éxito!", "success");
   } catch (err) {
@@ -9463,6 +9450,7 @@ async function exportExecutiveReportPDF() {
       btn.disabled = false;
       btn.removeAttribute("aria-busy");
     }
+    try { snapshot.remove(); } catch (e) { /* noop */ }
   }
 }
 
@@ -9472,8 +9460,9 @@ async function exportExecutiveReportPDF() {
  * Se vincula al botón "Descargar Word (.docx)" en el Centro de Acción.
  */
 function exportOwnerReportDOCX() {
-  if (!window.docx) {
-    showToast("La librería docx no está disponible.", "error");
+  const docxLib = typeof docx !== "undefined" ? docx : window.docx;
+  if (!docxLib) {
+    showToast("No se pudo cargar la librería Word (.docx) desde el CDN. Verifica tu conexión o bloqueador de red.", "error");
     return;
   }
 
@@ -9703,48 +9692,76 @@ function exportOwnerReportDOCX() {
 }
 
 function printFallback(htmlContent, title) {
-  const w = window.open("", "_blank");
-  if (!w) {
-    showToast("Por favor permita ventanas emergentes para exportar el documento.", "error");
-    return;
+  let w = null;
+  try {
+    w = window.open("", "_blank");
+  } catch (_err) {
+    w = null;
   }
-  w.document.write(`
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <title>${title}</title>
-        <style>
-          @page { size: A4 portrait; margin: 0; }
-          html, body { background: #ffffff !important; color: #0f172a !important; }
-          body { font-family: 'Inter', system-ui, sans-serif; margin: 0; padding: 0; color-scheme: light; }
-          .pdf-container,
-          .pdf-container * { box-sizing: border-box; }
-          .pdf-container {
-            width: 210mm;
-            min-height: 297mm;
-            max-height: 297mm;
-            padding: 12mm 15mm;
-            background: #ffffff !important;
-            color: #0f172a !important;
-            font-family: 'Inter', system-ui, sans-serif;
-            font-variant-numeric: tabular-nums;
-            overflow: hidden;
-            page-break-inside: avoid;
-            break-inside: avoid;
-          }
-          .pdf-container img { max-width: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-          @media print { button { display: none; } }
-        </style>
-      </head>
-      <body>
-        <div style="margin-bottom: 20px;">
-          <button onclick="window.print()" style="padding: 10px 20px; background: #6d28d9; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold;">Imprimir / Guardar como PDF</button>
-        </div>
-        ${htmlContent}
-      </body>
-    </html>
-  `);
-  w.document.close();
+  if (!w || w.closed || typeof w.closed === "undefined") {
+    if (typeof showToast === "function") {
+      showToast("El navegador bloqueó la ventana emergente de impresión. Habilita los pop-ups o usa Ctrl+P para guardar como PDF.", "error");
+    }
+    return false;
+  }
+
+  try {
+    const doc = w.document;
+    doc.title = String(title || "Arkik Productions");
+
+    const styleEl = doc.createElement("style");
+    styleEl.textContent = `
+      @page { size: A4 portrait; margin: 0; }
+      html, body { background: #ffffff !important; color: #0f172a !important; }
+      body { font-family: 'Inter', system-ui, sans-serif; margin: 0; padding: 0; color-scheme: light; }
+      .pdf-container,
+      .pdf-container * { box-sizing: border-box; }
+      .pdf-container {
+        width: 210mm;
+        min-height: 297mm;
+        max-height: 297mm;
+        padding: 12mm 15mm;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        font-family: 'Inter', system-ui, sans-serif;
+        font-variant-numeric: tabular-nums;
+        overflow: hidden;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+      .pdf-container img { max-width: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      @media print { .arkik-print-toolbar { display: none !important; } }
+    `;
+    if (doc.head) doc.head.appendChild(styleEl);
+
+    if (doc.body) {
+      doc.body.innerHTML = "";
+      const toolbar = doc.createElement("div");
+      toolbar.className = "arkik-print-toolbar";
+      toolbar.style.marginBottom = "20px";
+
+      const printBtn = doc.createElement("button");
+      printBtn.type = "button";
+      printBtn.textContent = "Imprimir / Guardar como PDF";
+      printBtn.style.cssText = "padding: 10px 20px; background: #6d28d9; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold;";
+      printBtn.addEventListener("click", () => {
+        try { w.print(); } catch (_err) { /* noop */ }
+      });
+      toolbar.appendChild(printBtn);
+
+      const contentWrap = doc.createElement("div");
+      contentWrap.innerHTML = String(htmlContent || "");
+
+      doc.body.appendChild(toolbar);
+      doc.body.appendChild(contentWrap);
+    }
+    return true;
+  } catch (_err) {
+    if (typeof showToast === "function") {
+      showToast("No se pudo preparar la vista de impresión controlada. Intenta usar Ctrl+P.", "error");
+    }
+    return false;
+  }
 }
 
 // ============================================================
@@ -9952,6 +9969,8 @@ function createDynamicCanvasController(canvas, container, ctx, onAfterResize) {
   let logicalW = 0;
   let logicalH = 0;
   let resizeTimer = null;
+  let ro = null;
+  let hasWindowResizeListener = false;
   const DPR_CAP = 2;
 
   function resizeNow() {
@@ -9972,19 +9991,38 @@ function createDynamicCanvasController(canvas, container, ctx, onAfterResize) {
   function debouncedResize() {
     if (resizeTimer) clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
+      resizeTimer = null;
       resizeNow();
     }, 150);
   }
 
   if (typeof ResizeObserver === "function" && container) {
-    const ro = new ResizeObserver(debouncedResize);
+    ro = new ResizeObserver(debouncedResize);
     ro.observe(container);
-  } else {
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     window.addEventListener("resize", debouncedResize, { passive: true });
+    hasWindowResizeListener = true;
+  }
+
+  function destroy() {
+    if (resizeTimer) {
+      clearTimeout(resizeTimer);
+      resizeTimer = null;
+    }
+    if (ro) {
+      try { ro.disconnect(); } catch (_err) { /* noop */ }
+      ro = null;
+    }
+    if (hasWindowResizeListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("resize", debouncedResize);
+      hasWindowResizeListener = false;
+    }
   }
 
   return {
     resizeNow,
+    destroy,
+    cleanup: destroy,
     get width() { return logicalW; },
     get height() { return logicalH; }
   };
@@ -10043,11 +10081,13 @@ function initHeroStringsEffect() {
   let scrollTicking = false;
   function onScroll() {
     if (!heroInView) return;
+    if (typeof ModalController !== "undefined" && ModalController.isAnyOpen && ModalController.isAnyOpen()) return;
     if (scrollTicking) return;
     scrollTicking = true;
     requestAnimationFrame(() => {
       scrollTicking = false;
       if (!heroInView) return;
+      if (typeof ModalController !== "undefined" && ModalController.isAnyOpen && ModalController.isAnyOpen()) return;
       const now = performance.now();
       const sy = window.scrollY || 0;
       const dt = Math.max(1, now - lastScrollAt);
@@ -10281,6 +10321,8 @@ function initFooterParticlesEffect() {
   }
 
   function pointerBurst(e) {
+    if (!footerInView || document.hidden) return;
+    if (typeof ModalController !== "undefined" && ModalController.isAnyOpen && ModalController.isAnyOpen()) return;
     const now = performance.now();
     if (now - lastBurstAt < 70) return;
     lastBurstAt = now;
@@ -10292,7 +10334,8 @@ function initFooterParticlesEffect() {
   }
 
   function scrollBurst() {
-    if (!footerInView) return;
+    if (!footerInView || document.hidden) return;
+    if (typeof ModalController !== "undefined" && ModalController.isAnyOpen && ModalController.isAnyOpen()) return;
     const now = performance.now();
     if (now - lastScrollAt < 260) return;
     lastScrollAt = now;
@@ -10661,6 +10704,8 @@ window.arkikCloudSyncStatus = () => CloudSync.status();
 const cart = new CartState();
 
 document.addEventListener("DOMContentLoaded", () => {
+  // Garantía: el catálogo se pinta siempre, aunque falle cualquier fetch inicial.
+  try { renderCatalog(CATALOG_SERVICES); } catch (e) { console.warn("[Arkik] renderCatalog:", e && (e.message || e)); }
   initApp();
 });
 
@@ -10670,10 +10715,19 @@ document.addEventListener("DOMContentLoaded", () => {
 // El evento `storage` solo se dispara en las OTRAS pestañas del mismo
 // navegador, no en quien escribió. Sirve para detectar en tiempo real que
 // otra pestaña ocupó el turno seleccionado y avisar antes del envío.
-function setupCrossTabSync() {
-  if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+let _activeCrossTabSyncCleanup = null;
 
-  window.addEventListener("storage", (event) => {
+function setupCrossTabSync() {
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+    const noop = () => { };
+    return { destroy: noop, cleanup: noop };
+  }
+
+  if (typeof _activeCrossTabSyncCleanup === "function") {
+    _activeCrossTabSyncCleanup();
+  }
+
+  const onStorage = (event) => {
     if (!event) return;
     // key === null significa storage.clear() en otra pestaña.
     if (event.key !== null && event.key !== STORAGE_KEYS.bookings && event.key !== STORAGE_KEYS.availability) return;
@@ -10694,7 +10748,24 @@ function setupCrossTabSync() {
     } catch (err) {
       console.warn("[Arkik] Cross-tab sync:", err);
     }
-  }, { passive: true });
+  };
+
+  window.addEventListener("storage", onStorage, { passive: true });
+
+  let active = true;
+  const destroy = () => {
+    if (!active) return;
+    active = false;
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("storage", onStorage);
+    }
+    if (_activeCrossTabSyncCleanup === destroy) {
+      _activeCrossTabSyncCleanup = null;
+    }
+  };
+
+  _activeCrossTabSyncCleanup = destroy;
+  return { destroy, cleanup: destroy };
 }
 
 let _arkikDeferredCanvasTimer = null;
@@ -10764,13 +10835,13 @@ function initApp() {
   ModalController.closeAll();
   StorageEngine.init();
   // Sincronización multidispositivo: arranque sin bloquear el render.
-  CloudSync.init();
+  try { CloudSync.init(); } catch (e) { console.warn("[Arkik] CloudSync.init:", e && (e.message || e)); }
   // Guardia de rendimiento móvil: difiere renders de nube durante el scroll.
   PerfGuard.init();
   // Inicializar cache de assets (logo Base64) ANTES de renderizar vistas
   ArkikAssets.init().catch(() => { });
   normalizeSpaPath();
-  renderCatalog(CATALOG_SERVICES);
+  try { renderCatalog(CATALOG_SERVICES); } catch (e) { console.warn("[Arkik] renderCatalog:", e && (e.message || e)); }
   renderGalleryFilters();
   renderMediaGallery(StorageEngine.getGalleryItems(), "todos");
   setupEventListeners();
@@ -10782,8 +10853,8 @@ function initApp() {
   handleHashRoute();
   // Remote-first boot: la primera pintura sale del caché local y, en paralelo,
   // se revalidan precios y (si hay sesión) sesión/datos admin; CloudSync.init() ya ejecutó sync("boot").
-  PriceManager.loadPublic().catch(function () { });
-  AdminModule.restoreSession().catch(function () { });
+  try { PriceManager.loadPublic().catch(function () { }); } catch (e) { console.warn("[Arkik] PriceManager.loadPublic:", e && (e.message || e)); }
+  try { AdminModule.restoreSession().catch(function () { }); } catch (e) { console.warn("[Arkik] AdminModule.restoreSession:", e && (e.message || e)); }
   // Arranque diferido no bloqueante de motores Canvas + liberación de GPU en pagehide/beforeunload
   bindGpuLifecycleHooks();
   scheduleDeferredCanvasBoot();
@@ -10813,8 +10884,8 @@ function renderCatalog(services, category = "Todos") {
       ` : ""}
 
       <div>
-        <div class="catalog-card__media h-48 sm:h-52 w-full relative overflow-hidden rounded-t-2xl bg-[#090514]">
-          <img src="${service.image_url}" alt="${sanitizeInput(service.alt || service.name)}" loading="lazy" decoding="async" class="catalog-card__img w-full h-full object-cover" />
+        <div class="catalog-card__media aspect-[4/3] w-full relative overflow-hidden rounded-t-2xl bg-[#090514]">
+          <img src="${service.image_url}" alt="${sanitizeInput(service.alt || service.name)}" loading="lazy" decoding="async" width="800" height="600" class="catalog-card__img w-full h-full object-cover" />
           <div class="catalog-card__overlay absolute inset-0"></div>
           <span class="absolute bottom-3 left-4 text-xs font-semibold px-2.5 py-1 rounded-md bg-purple-950/80 border border-purple-500/40 text-purple-300">
             ${sanitizeInput(service.category)}
@@ -11038,7 +11109,7 @@ function galleryInstagramCard(item) {
     <article data-gallery-card-id="${sanitizeInput(item.id)}" class="gallery-card ${featuredClass} min-h-[250px] aspect-[4/3] md:aspect-auto md:min-h-0 md:h-full group rounded-2xl sm:rounded-3xl overflow-hidden relative block cursor-pointer border hover:border-purple-500/50 hover:shadow-[0_0_30px_rgba(168,85,247,0.25)] active:scale-[0.98] transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-pink-500/50"
              onclick="openMediaLightbox('${sanitizeInput(item.id)}')">
       <div class="relative w-full h-full overflow-hidden bg-[#07040e]">
-        <img src="${thumbnail}" alt="${title}" loading="lazy"
+        <img src="${thumbnail}" alt="${title}" loading="lazy" decoding="async" width="800" height="600"
              class="w-full h-full object-cover hover:scale-105 group-hover:scale-105 transition-transform duration-700 ease-out" />
 
         <!-- Dual Scrim: Subtle Top Readability + Deep Bottom Contrast -->
@@ -11077,7 +11148,7 @@ function galleryVideoCard(item) {
     <article data-gallery-card-id="${sanitizeInput(item.id)}" class="gallery-card ${featuredClass} min-h-[250px] aspect-[4/3] md:aspect-auto md:min-h-0 md:h-full group relative rounded-2xl sm:rounded-3xl overflow-hidden cursor-pointer border hover:border-purple-500/50 hover:shadow-[0_0_30px_rgba(168,85,247,0.25)] active:scale-[0.98] transition-all duration-200"
              onclick="openMediaLightbox('${sanitizeInput(item.id)}')">
       <div id="gallery-media-${sanitizeInput(item.id)}" class="relative w-full h-full overflow-hidden bg-[#07040e]">
-        <img src="${thumbnail}" alt="${title}" loading="lazy"
+        <img src="${thumbnail}" alt="${title}" loading="lazy" decoding="async" width="800" height="600"
           class="w-full h-full object-cover hover:scale-105 group-hover:scale-105 transition-transform duration-700 ease-out" />
         <div class="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/75 via-black/20 to-transparent pointer-events-none"></div>
         <div class="absolute inset-0 bg-gradient-to-t from-[#07040e] via-[#07040e]/75 to-transparent pointer-events-none"></div>
@@ -11112,7 +11183,7 @@ function galleryImageCard(item) {
     <article data-gallery-card-id="${sanitizeInput(item.id)}" class="gallery-card ${featuredClass} min-h-[250px] aspect-[4/3] md:aspect-auto md:min-h-0 md:h-full group relative rounded-2xl sm:rounded-3xl overflow-hidden cursor-pointer border hover:border-purple-500/50 hover:shadow-[0_0_30px_rgba(168,85,247,0.25)] active:scale-[0.98] transition-all duration-200"
              onclick="openMediaLightbox('${sanitizeInput(item.id)}')">
       <div class="relative w-full h-full overflow-hidden bg-[#07040e]">
-        <img src="${url}" alt="${title}" loading="lazy"
+        <img src="${url}" alt="${title}" loading="lazy" decoding="async" width="800" height="600"
           class="w-full h-full object-cover hover:scale-105 group-hover:scale-105 transition-transform duration-700 ease-out" />
         <div class="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/75 via-black/20 to-transparent pointer-events-none"></div>
         <div class="absolute inset-0 bg-gradient-to-t from-[#07040e] via-[#07040e]/75 to-transparent pointer-events-none"></div>
@@ -11212,6 +11283,7 @@ function renderLightboxItem(item) {
     const wrap = document.createElement("div");
     wrap.className = "relative w-full h-full flex flex-col items-center justify-center overflow-hidden";
     const img = document.createElement("img");
+    img.decoding = "async";
     img.src = src;
     img.alt = item.title;
     img.className = "w-full h-full object-cover";
@@ -11233,6 +11305,7 @@ function renderLightboxItem(item) {
     slot.appendChild(wrap);
   } else {
     const img = document.createElement("img");
+    img.decoding = "async";
     img.src = item.thumbnail || item.directUrl || resolveDefaultGalleryThumbnail(item);
     img.alt = item.title;
     img.className = "w-full h-full object-contain bg-black";
@@ -12363,12 +12436,13 @@ function adminLogout() {
 // explicit user interaction. Wipes any leftover visible state on
 // app boot so a rogue backdrop can never black the page out.
 const ModalController = {
-  _ids: ['bookingModal', 'booking-modal', 'slotConflictModal', 'adminLoginModal', 'adminPortalModal', 'mediaLightboxModal', 'invoicePreviewModal', 'preInvoicePreviewModal', 'execReportPreviewModal'],
+  _ids: ['bookingModal', 'booking-modal', 'slotConflictModal', 'adminLoginModal', 'adminPortalModal', 'adminRescheduleModal', 'adminVoucherModal', 'bank-validation-modal', 'rackPreviewModal', 'mediaLightboxModal', 'invoicePreviewModal', 'preInvoicePreviewModal', 'execReportPreviewModal'],
 
   // Inventario completo de overlays: los modales pre-montados más vistas a pantalla completa.
   // Si ALGUNO está abierto, las animaciones canvas de fondo deben estar en pausa estricta.
   _overlayIds: [
     'bookingModal', 'booking-modal', 'slotConflictModal', 'adminLoginModal', 'adminPortalModal',
+    'adminRescheduleModal', 'adminVoucherModal', 'bank-validation-modal', 'rackPreviewModal',
     'mediaLightboxModal', 'invoicePreviewModal', 'preInvoicePreviewModal',
     'execReportPreviewModal', 'adminMediaModal', 'executive-modal', 'brand-modal',
     'modal-politicas', 'profile-lightbox', 'ragStudioView'
@@ -13696,19 +13770,30 @@ function resetVoucherUploadState() {
 // persistencia en SafeStorage) + bloqueo mínimo de 3 s del botón en
 // cada toque. Anti-spam client-side: no sustituye RLS en la nube, pero
 // dispara el envío espurio de doble toque y los bots lentos.
+// Rate-limit cliente persistente con ventana fija en SafeStorage.
+// La autoridad definitiva reside siempre en el rate-limiter de PostgreSQL.
 const ClientThrottler = {
   _KEY: "arkik_submit_throttle_v1",
-  _lockUntil: 0,
 
-  _read() {
+  _readState(now) {
+    const winMs = this._windowMs();
     try {
       const raw = SafeStorage.getItem(this._KEY);
-      const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? arr.filter((t) => typeof t === "number") : [];
-    } catch (err) { return []; }
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const windowStart = Number(parsed.windowStart) || 0;
+        const count = Number(parsed.count) || 0;
+        const lockUntil = Number(parsed.lockUntil) || 0;
+        if (windowStart > 0 && now - windowStart < winMs) {
+          return { windowStart, count: Math.max(0, count), lockUntil: lockUntil > now ? lockUntil : 0 };
+        }
+        return { windowStart: 0, count: 0, lockUntil: lockUntil > now ? lockUntil : 0 };
+      }
+    } catch (_err) { /* noop */ }
+    return { windowStart: 0, count: 0, lockUntil: 0 };
   },
-  _write(arr) {
-    try { SafeStorage.setItem(this._KEY, JSON.stringify(arr)); } catch (err) { /* noop */ }
+  _writeState(state) {
+    try { SafeStorage.setItem(this._KEY, JSON.stringify(state)); } catch (_err) { /* noop */ }
   },
   _windowMs() {
     return (typeof CLIENT_GUARD_CONFIG !== "undefined" && CLIENT_GUARD_CONFIG && CLIENT_GUARD_CONFIG.submitWindowMs)
@@ -13722,24 +13807,38 @@ const ClientThrottler = {
     return (typeof CLIENT_GUARD_CONFIG !== "undefined" && CLIENT_GUARD_CONFIG && CLIENT_GUARD_CONFIG.submitLockMs)
       ? CLIENT_GUARD_CONFIG.submitLockMs : 3000;
   },
-  isLocked() { return Date.now() < this._lockUntil; },
-  lock(ms) { this._lockUntil = Date.now() + (ms || this._submitLockMs()); },
+  isLocked() {
+    const now = Date.now();
+    return now < this._readState(now).lockUntil;
+  },
+  lock(ms) {
+    const now = Date.now();
+    const state = this._readState(now);
+    state.lockUntil = now + (ms || this._submitLockMs());
+    this._writeState(state);
+  },
   check() {
     const now = Date.now();
-    if (this.isLocked()) return { ok: false, reason: "locked", retryMs: this._lockUntil - now };
-    const recent = this._read().filter((t) => now - t < this._windowMs());
-    if (recent.length >= this._max()) {
-      const oldest = Math.min.apply(null, recent);
-      return { ok: false, reason: "rate", retryMs: Math.max(1000, oldest + this._windowMs() - now) };
+    const state = this._readState(now);
+    if (now < state.lockUntil) {
+      return { ok: false, reason: "locked", retryMs: state.lockUntil - now };
+    }
+    if (state.windowStart > 0 && now - state.windowStart < this._windowMs() && state.count >= this._max()) {
+      return { ok: false, reason: "rate", retryMs: Math.max(1000, state.windowStart + this._windowMs() - now) };
     }
     return { ok: true };
   },
   record() {
     const now = Date.now();
-    const recent = this._read().filter((t) => now - t < this._windowMs());
-    recent.push(now);
-    this._write(recent);
-    this.lock();
+    const state = this._readState(now);
+    if (!state.windowStart || now - state.windowStart >= this._windowMs()) {
+      state.windowStart = now;
+      state.count = 1;
+    } else {
+      state.count += 1;
+    }
+    state.lockUntil = now + this._submitLockMs();
+    this._writeState(state);
   }
 };
 
@@ -13823,7 +13922,7 @@ function handleBookingCreateFailure(res) {
     "No se pudo registrar la reserva. Intente nuevamente.";
   const details = (res && res.details) || (error && error.details) || null;
 
-  if (code === "network" || code === "service_unavailable") {
+  if (code === "network" || code === "timeout" || code === "service_unavailable") {
     showToast("No fue posible registrar la reserva. Comprueba tu conexión e inténtalo nuevamente.", "error");
     return;
   }
@@ -13965,10 +14064,11 @@ async function submitStaticBooking() {
   // polling antes de comprometer el turno. Si la nube respondió a tiempo,
   // se vuelve a validar con el estado ya refrescado.
   // Non-Blocking Cloud Verification: strict 2500ms timeout
+  let cloudTimer = null;
   try {
     const cloudCheckPromise = preSubmitCloudRefresh(2000);
     const cloudTimeoutPromise = new Promise(function (resolve) {
-      setTimeout(function () { resolve(false); }, 2000);
+      cloudTimer = setTimeout(function () { resolve(false); }, 2000);
     });
     await Promise.race([cloudCheckPromise, cloudTimeoutPromise]);
     const lateSlotCheck = validateSlotAvailability(cart.selectedDate, cart.selectedTime);
@@ -13986,6 +14086,8 @@ async function submitStaticBooking() {
     }
   } catch (cloudErr) {
     console.warn("[Arkik] Pre-submit cloud refresh bypass/error:", cloudErr);
+  } finally {
+    if (cloudTimer) clearTimeout(cloudTimer);
   }
 
   // (9) El intento consumido queda registrado ANTES de generar el voucher.
@@ -13998,7 +14100,8 @@ async function submitStaticBooking() {
   let bookingCode = "";
 
   try {
-    cart.sinpeRef = cleanSinpeRef(document.getElementById("sinpe-reference").value);
+    const sinpeInput = document.getElementById("sinpe-reference");
+    cart.sinpeRef = cleanSinpeRef(sinpeInput ? sinpeInput.value : (cart.sinpeRef || ""));
 
     // Código provisorio (ARK-XXXXXXXX): solo lo consume el modo local.
     // Con la API activa el código definitivo lo genera el servidor.
@@ -14075,100 +14178,88 @@ async function submitStaticBooking() {
     const idemKey = idempotencyKeyFor();
     let saved = null;
 
-    // Non-Blocking Cloud Push: Promise.race with strict 2500ms timeout
+    // Zero-Trust estricto: en producción (Vercel) la reserva SOLO existe tras
+    // confirmación real de POST /api/bookings. En hosts estáticos (GitHub Pages,
+    // pages.dev, localhost sin backend) el endpoint responde 404/405; en ese caso
+    // se activa el respaldo local inmutable y se emite el voucher sin salir del modal.
     try {
-      const pushTimeout = new Promise(function (resolve) {
-        setTimeout(function () {
-          resolve({ ok: false, code: "timeout", status: 0, degraded: true });
-        }, 2000);
-      });
-      saved = await Promise.race([
-        BookingStore.add(record, idemKey),
-        pushTimeout
-      ]);
+      saved = await BookingStore.add(record, idemKey);
     } catch (pushErr) {
-      console.warn("[Arkik] Cloud push falló o dio timeout, degradando a offline:", pushErr);
-      saved = { ok: false, code: "network", status: 0, degraded: true };
+      console.warn("[Arkik] Error al enviar reserva a /api/bookings:", pushErr);
+      saved = {
+        ok: false,
+        code: "network",
+        status: 0,
+        message: (pushErr && pushErr.message) || "No fue posible conectar con el servidor."
+      };
     }
 
-    // Si hubo conflicto real de fecha/cupo (409) confirmado por servidor:
-    if (saved && !saved.ok && (saved.code === "day_full" || saved.code === "slot_taken" || saved.code === "blackout" || saved.code === "soldout" || saved.status === 409)) {
-      handleBookingCreateFailure(saved);
-      return;
-    }
+    const isRemoteSuccess = Boolean(saved && saved.ok && saved.source === "remote" && saved.booking);
+    const isStaticHostingFailure = Boolean(
+      saved && !saved.ok &&
+      (saved.status === 404 || saved.status === 405 || saved.code === "http_404" || saved.code === "http_405")
+    );
 
-    // Si falló por 404, 405, 5xx, timeout, network failure, etc:
-    // CATCH the exception and degrade seamlessly to OFFLINE_RESILIENT mode. NEVER throw an error toast to the user.
-    if (!saved || !saved.ok || (saved.degraded && !saved.queued)) {
-      console.warn("[Arkik] Persistencia en modo OFFLINE_RESILIENT.");
-      record.syncStatus = "offline_unverified";
-      record.isOfflineDegraded = true;
+    let created = null;
+    const isLocalFallback = Boolean(isStaticHostingFailure);
+
+    if (isRemoteSuccess) {
+      created = saved.booking;
+    } else if (isLocalFallback) {
+      // Respaldo local inmutable para hosting estático sin backend.
+      // calculateVerifiedTotals(cart) se aplica y valida antes de persistir.
       enforceVerifiedTotalsOnBooking(record, cart);
       validateBookingSchema(record);
 
-      BookingStore._enqueueOfflineBooking(record, idemKey, {
-        clientName: record.clientName,
-        clientPhone: record.clientPhone,
-        clientEmail: record.clientEmail,
-        eventType: record.eventType,
-        serviceId: record.serviceId,
-        selectedDate: record.selectedDate,
-        selectedTime: record.selectedTime,
-        province: record.province,
-        canton: record.canton,
-        address: record.address,
-        sinpeRef: record.sinpeRef,
-        extras: record.extras,
-        voucherImage: record.voucherImage
+      created = Object.assign({}, record, {
+        code: record.code || generateBookingCode(),
+        lockId: record.lockId || ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+          ? crypto.randomUUID()
+          : ("lock-" + Date.now().toString(36))),
+        lockTimestamp: record.lockTimestamp || Date.now(),
+        createdAt: record.createdAt || new Date().toISOString(),
+        status: record.status || "pendiente",
+        syncStatus: "local_deferred",
+        isOfflineDegraded: true,
+        source: "local"
       });
 
-      if (!BookingStore._data) BookingStore.load();
-      const existingIdx = BookingStore._data.findIndex(function (b) { return b && b.code === record.code; });
-      if (existingIdx >= 0) {
-        BookingStore._data[existingIdx] = record;
-      } else {
-        BookingStore._data.unshift(record);
-      }
-      BookingStore.persist();
-
-      if (typeof AvailabilityManager !== "undefined" && AvailabilityManager._details && AvailabilityManager._details[record.selectedDate]) {
-        delete AvailabilityManager._details[record.selectedDate];
-      }
-      if (typeof CalendarModule !== "undefined" && typeof CalendarModule.render === "function") {
-        try { CalendarModule.render(); } catch (e) { }
+      if (typeof window !== "undefined" && cart.voucherImage) {
+        window._activeVoucherBlob = cart.voucherImage;
       }
 
-      // No se declara como confirmada: la reserva queda pendiente de sincronización.
-      saved = { ok: false, queued: true, booking: record, source: "local", degraded: true };
+      try {
+        BookingStore._data = Array.isArray(BookingStore._data) ? BookingStore._data : [];
+        BookingStore._data.unshift(created);
+        BookingStore.persist();
+      } catch (persistErr) {
+        console.warn("[Arkik] No se pudo persistir la reserva local:", persistErr);
+      }
+    } else {
+      // Fail-closed: 500, 503, 200 HTML, network, timeout, 409, validation, etc.
+      handleBookingCreateFailure(saved || { ok: false, code: "network", status: 0 });
+      return;
     }
 
-    const created = saved.booking;
     bookingCode = created.code || bookingCode;
 
-    if (saved.source === "remote") {
-      // Lo que se imprime en el voucher es lo que calculó la base de datos.
-      if (Number.isFinite(Number(created.subtotal))) cart.subtotal = Number(created.subtotal);
-      if (Number.isFinite(Number(created.travelSurcharge))) cart.travelSurcharge = Number(created.travelSurcharge);
-      if (Number.isFinite(Number(created.granTotal))) cart.granTotal = Number(created.granTotal);
-      if (Number.isFinite(Number(created.deposit50Amount))) cart.deposit50Amount = Number(created.deposit50Amount);
-      if (Number.isFinite(Number(created.remainingBalance))) cart.remainingBalance = Number(created.remainingBalance);
-    }
-    if (saved.source !== "remote" || saved.degraded) {
-      created.syncStatus = "offline_unverified";
-      created.isOfflineDegraded = true;
-      enforceVerifiedTotalsOnBooking(created, cart);
+    // Lo que se imprime en el voucher es lo que calculó la base de datos.
+    if (Number.isFinite(Number(created.subtotal))) cart.subtotal = Number(created.subtotal);
+    if (Number.isFinite(Number(created.travelSurcharge))) cart.travelSurcharge = Number(created.travelSurcharge);
+    if (Number.isFinite(Number(created.granTotal))) cart.granTotal = Number(created.granTotal);
+    if (Number.isFinite(Number(created.deposit50Amount))) cart.deposit50Amount = Number(created.deposit50Amount);
+    if (Number.isFinite(Number(created.remainingBalance))) cart.remainingBalance = Number(created.remainingBalance);
+
+    if (isLocalFallback) {
+      cart.createdBooking = created;
       updateOfflineModeBanner(true);
     } else {
       created.syncStatus = "synced";
+      created.isOfflineDegraded = false;
       updateOfflineModeBanner(false);
-    }
-    cart.createdBooking = created;
-
-    const offlineBadge = document.getElementById("confirm-offline-badge");
-    if (offlineBadge) {
-      if (saved.degraded || saved.source === "local" || created.syncStatus === "offline_unverified") {
-        offlineBadge.classList.remove("hidden");
-      } else {
+      cart.createdBooking = created;
+      const offlineBadge = document.getElementById("confirm-offline-badge");
+      if (offlineBadge) {
         offlineBadge.classList.add("hidden");
       }
     }
@@ -14348,7 +14439,7 @@ function renderConfirmedVoucherScreen(booking, waUrl) {
   const voucherThumbnailHtml = safeImg ? `
     <div class="p-3 bg-purple-950/30 rounded-xl border border-purple-500/20 text-center">
       <span class="text-[10px] font-semibold text-gray-400 block mb-2">Comprobante SINPE Adjunto:</span>
-      <img src="${safeImg}" alt="Comprobante SINPE subido" class="max-h-36 max-w-full mx-auto rounded-lg border border-purple-500/40 object-contain shadow-md" />
+      <img src="${safeImg}" alt="Comprobante SINPE subido" loading="lazy" decoding="async" class="max-h-36 max-w-full mx-auto rounded-lg border border-purple-500/40 object-contain shadow-md" />
       ${b.sinpeRef ? `<p class="text-[10px] text-emerald-300 font-mono mt-1.5">Ref: ${sanitizeInput(b.sinpeRef)}</p>` : ''}
     </div>
   ` : (b.sinpeRef ? `
@@ -14385,7 +14476,7 @@ function renderConfirmedVoucherScreen(booking, waUrl) {
       <div id="voucher-printable-area" class="glass-panel p-5 rounded-2xl text-left space-y-3 text-xs border border-purple-500/30 shadow-xl shadow-purple-950/40">
         <div class="flex items-center justify-between border-b border-purple-500/20 pb-3">
           <div class="flex items-center space-x-2">
-            <img src="img/arkik_logo.jpg" alt="Arkik Productions" class="h-8 w-auto rounded border border-purple-500/30">
+            <img src="img/arkik_logo.jpg" alt="Arkik Productions" loading="lazy" decoding="async" width="128" height="76" class="h-8 w-auto rounded border border-purple-500/30">
             <div>
               <span class="font-extrabold text-white text-sm">Arkik Productions</span>
               <p class="text-[9px] text-gray-400">Granadilla, SJ · +506 6227-4984</p>
@@ -14733,27 +14824,9 @@ function copyBookingCode() {
 // ============================================================
 
 // ============================================================
-// 20. ARKIK RAG ENGINE (Índice Operational + Parser de Consultas)
-// ------------------------------------------------------------
-// NATURALEZA DE ESTE MÓDULO — LÉASE ANTES DE EXTENDERLO:
-//
-// NO es un sistema RAG (Retrieval-Augmented Generation) clásico.
-// No hay embeddings, ni base vectorial, ni modelo de lenguaje ni
-// llamada de red. El proyecto es un sitio estático (HTML + Tailwind
-// CDN + VanillaJS) sin backend y sin paso de build, de modo que un
-// pipeline RAG verdadero (embed → recuperar → generar) es imposible
-// aquí sin incorporar un servicio externo.
-//
-// Lo que SÍ hace es un motor determinista de tres piezas:
-//   1. ÍNDICE   : snapshot normalizado de BookingStore en memoria.
-//   2. PARSER   : lenguaje de consulta → predicados (texto + tags).
-//   3. INSIGHTS : reglas agregadas sobre el índice → texto derivado.
-//
-// Consecuencia de diseño que importa: los "insights sintéticos" son
-// CÁLCULOS, nodziones de un modelo. Cada texto de este módulo es
-// trazable a una agregación concreta sobre datos persistidos. Si un
-// número no se puede derivar de los datos, este módulo no lo inventa:
-// lo reporta como no disponible (ver aggregate()).
+// 20. ARKIK ANALYTICS ENGINE (Índice Operacional & Auditoría)
+// Motor local de indexación, filtrado por etiquetas y agregación
+// financiera trazable directamente sobre los registros de BookingStore.
 // ============================================================
 
 const ArkikRAGEngine = {
@@ -15279,7 +15352,7 @@ const ArkikRAGEngine = {
 
     if (agg.totals.indexed === 0) {
       return {
-        lines: [{ tone: "muted", text: "Sin registros en el índice. No hay datos suficientes para emitir diagnóstico." }],
+        lines: [{ tone: "muted", text: "Sin reservas registradas para auditar en este filtro." }],
         aggregate: agg
       };
     }
@@ -15429,8 +15502,7 @@ const ArkikRAGEngine = {
 };
 
 // ============================================================
-// 21. RAG CONSOLE (Capa de Presentación del Índice)
-// ------------------------------------------------------------
+// 21. CONSOLA ANALÍTICA (Capa de Presentación del Índice)
 // Contrato con el núcleo: la consola NO recalcula nada. Pide
 // agregados a ArkikRAGEngine y los pinta. Toda regla de negocio
 // vive en el núcleo, que es la parte testeable en Node.
@@ -15511,12 +15583,12 @@ const RAGConsole = {
     const s = ArkikRAGEngine.stats();
     const studio = document.getElementById("rag-studio-badge");
     if (studio) {
-      studio.textContent = `🟢 Sincronizado en Tiempo Real · ${s.count} ${s.count === 1 ? "registro" : "registros"}`;
+      studio.textContent = `Sincronizado en Tiempo Real · ${s.count} ${s.count === 1 ? "reserva" : "reservas"}`;
     }
     // El panel embebido solo muestra el pulso bioluminiscente; no sobreescribir si ya tiene la estructura ejecutiva
     const pulse = document.getElementById("rag-index-badge");
     if (pulse && !pulse.querySelector(".animate-pulse")) {
-      pulse.textContent = "🟢 Sincronizado en Tiempo Real";
+      pulse.textContent = "Sincronizado en Tiempo Real";
     }
     const launch = document.getElementById("rag-launch-count");
     if (launch) launch.textContent = String(s.count);
@@ -15574,6 +15646,7 @@ const RAGConsole = {
         {
           tone: "emerald",
           accent: "#10b981",
+          metricCls: "text-emerald-400",
           icon: "💰",
           title: "Total Recaudado",
           metric: formatCRC(agg.balance.collected),
@@ -15583,6 +15656,7 @@ const RAGConsole = {
         {
           tone: "fuchsia",
           accent: "#d946ef",
+          metricCls: "text-amber-300",
           icon: "⏳",
           title: "Saldos Pendientes en Escena",
           metric: formatCRC(agg.balance.pendingBalance),
@@ -15592,6 +15666,7 @@ const RAGConsole = {
         {
           tone: "cyan",
           accent: "#06b6d4",
+          metricCls: "text-cyan-300",
           icon: "🎯",
           title: "Tasa de Conversión",
           metric: pct(agg.conversion.rate),
@@ -15601,6 +15676,7 @@ const RAGConsole = {
         {
           tone: "amber",
           accent: "#f59e0b",
+          metricCls: "text-white",
           icon: "✅",
           title: "Confirmadas vs. Cotizaciones",
           metric: `${agg.conversion.confirmed}/${agg.conversion.emitted}`,
@@ -15615,7 +15691,7 @@ const RAGConsole = {
           <span class="rag-kpi-icon" aria-hidden="true">${k.icon}</span>
           <h3>${sanitizeInput(k.title)}</h3>
         </header>
-        <p class="rag-kpi-metric">${sanitizeInput(k.metric)}</p>
+        <p class="rag-kpi-metric font-mono tabular-nums ${k.metricCls}">${sanitizeInput(k.metric)}</p>
         <p class="rag-kpi-caption">${sanitizeInput(k.caption)}</p>
         <p class="rag-kpi-detail">${sanitizeInput(k.detail)}</p>
       </article>`
@@ -15623,23 +15699,23 @@ const RAGConsole = {
         .join("");
     }
 
-    // SECTION C: insights deterministas del núcleo.
+    // SECTION C: resumen de auditoría financiera y operativa.
     box.innerHTML = insights.lines
       .map(
         l => `<li class="rag-insight rag-insight--${sanitizeInput(l.tone)}">${sanitizeInput(l.text)}</li>`
       )
       .join("");
 
-    // Centro de acción: 1 clic con diseño premium y micro-interacciones
+    // Centro de acción: 1 clic con diseño ejecutivo y micro-interacciones
     const pending = agg.totals.pendingSinpe;
     const latestBookingId = (scoped && scoped.length && (scoped[0].id || scoped[0].code)) || "";
     const actions = [
       {
         id: "preview-invoice",
-        icon: `👁️`,
+        icon: `<svg class="w-4 h-4 text-purple-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>`,
         label: "Visualizar Pre-Factura",
         action: `openInvoicePreview('${sanitizeInput(latestBookingId)}')`,
-        cls: "bg-white/[0.04] border border-white/10 hover:border-purple-500/50 hover:bg-purple-500/10 text-slate-200 transition-all active:scale-95 px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2",
+        cls: "min-h-[44px] bg-white/[0.04] hover:bg-white/[0.09] border border-white/15 hover:border-purple-400/50 text-slate-100 transition-all active:scale-95 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2",
         disabled: agg.totals.active === 0,
         directStyle: true
       },
@@ -15708,8 +15784,8 @@ const RAGConsole = {
     const head = document.getElementById("rag-studio-results-head");
     if (head) {
       head.textContent = q
-        ? `${records.length} de ${ArkikRAGEngine.records().length} registros · consulta: "${q}"`
-        : `${records.length} registro(s) en el índice`;
+        ? `${records.length} de ${ArkikRAGEngine.records().length} reservas · filtro: "${q}"`
+        : `${records.length} reserva(s) auditadas`;
     }
 
     if (!records.length) {
@@ -15776,9 +15852,9 @@ const RAGConsole = {
       </div>
       <div class="rag-row-actions">
         <button type="button" onclick="openInvoicePreview('${sanitizeInput(r.id || r.code)}')" data-rag-preview="${sanitizeInput(r.id || r.code)}"
-          class="bg-white/[0.04] border border-white/10 hover:border-purple-500/50 hover:bg-purple-500/10 text-slate-200 transition-all active:scale-95 px-5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2"
+          class="min-h-[44px] bg-white/[0.04] hover:bg-white/[0.09] border border-white/15 hover:border-purple-400/50 text-slate-100 transition-all active:scale-95 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2"
           title="Visualizar Pre-Factura Formal">
-          <span aria-hidden="true">👁️</span>
+          <svg class="w-4 h-4 text-purple-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
           <span>Visualizar Pre-Factura</span>
         </button>
         <a class="rag-pill-btn rag-pill-btn--wa" href="${sanitizeInput(waHref)}" data-rag-wa="1" target="_blank" rel="noopener noreferrer" title="Notificar vía WhatsApp">
@@ -15795,7 +15871,7 @@ const RAGConsole = {
 };
 
 /**
- * RAG INTELLIGENCE STUDIO — navegación de pantalla completa.
+ * CENTRO ANALÍTICO — navegación de pantalla completa.
  * El Studio es un HERMANO de #adminPortalModal, no un hijo: al abrirlo
  * se oculta el panel para que nada más compita por la atención. Ocultar
  * el panel (en vez de mantenerlo montado detrás) también garantiza que
