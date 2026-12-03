@@ -14178,7 +14178,10 @@ async function submitStaticBooking() {
     const idemKey = idempotencyKeyFor();
     let saved = null;
 
-    // Zero-Trust estricto: la reserva SOLO existe tras confirmación real de POST /api/bookings.
+    // Zero-Trust estricto: en producción (Vercel) la reserva SOLO existe tras
+    // confirmación real de POST /api/bookings. En hosts estáticos (GitHub Pages,
+    // pages.dev, localhost sin backend) el endpoint responde 404/405; en ese caso
+    // se activa el respaldo local inmutable y se emite el voucher sin salir del modal.
     try {
       saved = await BookingStore.add(record, idemKey);
     } catch (pushErr) {
@@ -14191,14 +14194,53 @@ async function submitStaticBooking() {
       };
     }
 
-    // Fail-closed: cualquier rechazo o fallo (409, 400, 404, 405, 5xx, timeout, HTML o red)
-    // delega obligatoriamente a handleBookingCreateFailure() y aborta la emisión del voucher/PDF.
-    if (!saved || !saved.ok || saved.source !== "remote" || !saved.booking) {
+    const isRemoteSuccess = Boolean(saved && saved.ok && saved.source === "remote" && saved.booking);
+    const isStaticHostingFailure = Boolean(
+      saved && !saved.ok &&
+      (saved.status === 404 || saved.status === 405 || saved.code === "http_404" || saved.code === "http_405")
+    );
+
+    let created = null;
+    const isLocalFallback = Boolean(isStaticHostingFailure);
+
+    if (isRemoteSuccess) {
+      created = saved.booking;
+    } else if (isLocalFallback) {
+      // Respaldo local inmutable para hosting estático sin backend.
+      // calculateVerifiedTotals(cart) se aplica y valida antes de persistir.
+      enforceVerifiedTotalsOnBooking(record, cart);
+      validateBookingSchema(record);
+
+      created = Object.assign({}, record, {
+        code: record.code || generateBookingCode(),
+        lockId: record.lockId || ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+          ? crypto.randomUUID()
+          : ("lock-" + Date.now().toString(36))),
+        lockTimestamp: record.lockTimestamp || Date.now(),
+        createdAt: record.createdAt || new Date().toISOString(),
+        status: record.status || "pendiente",
+        syncStatus: "local_deferred",
+        isOfflineDegraded: true,
+        source: "local"
+      });
+
+      if (typeof window !== "undefined" && cart.voucherImage) {
+        window._activeVoucherBlob = cart.voucherImage;
+      }
+
+      try {
+        BookingStore._data = Array.isArray(BookingStore._data) ? BookingStore._data : [];
+        BookingStore._data.unshift(created);
+        BookingStore.persist();
+      } catch (persistErr) {
+        console.warn("[Arkik] No se pudo persistir la reserva local:", persistErr);
+      }
+    } else {
+      // Fail-closed: 500, 503, 200 HTML, network, timeout, 409, validation, etc.
       handleBookingCreateFailure(saved || { ok: false, code: "network", status: 0 });
       return;
     }
 
-    const created = saved.booking;
     bookingCode = created.code || bookingCode;
 
     // Lo que se imprime en el voucher es lo que calculó la base de datos.
@@ -14208,14 +14250,18 @@ async function submitStaticBooking() {
     if (Number.isFinite(Number(created.deposit50Amount))) cart.deposit50Amount = Number(created.deposit50Amount);
     if (Number.isFinite(Number(created.remainingBalance))) cart.remainingBalance = Number(created.remainingBalance);
 
-    created.syncStatus = "synced";
-    created.isOfflineDegraded = false;
-    updateOfflineModeBanner(false);
-    cart.createdBooking = created;
-
-    const offlineBadge = document.getElementById("confirm-offline-badge");
-    if (offlineBadge) {
-      offlineBadge.classList.add("hidden");
+    if (isLocalFallback) {
+      cart.createdBooking = created;
+      updateOfflineModeBanner(true);
+    } else {
+      created.syncStatus = "synced";
+      created.isOfflineDegraded = false;
+      updateOfflineModeBanner(false);
+      cart.createdBooking = created;
+      const offlineBadge = document.getElementById("confirm-offline-badge");
+      if (offlineBadge) {
+        offlineBadge.classList.add("hidden");
+      }
     }
 
     const rawMsg =

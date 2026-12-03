@@ -3470,7 +3470,6 @@ describe('Auth Recovery Suite (Backend, Migration, Session, RBAC, HTTP E2E, Fron
     const submitFnSrc = appSrc.slice(fnStart, fnEnd);
     assert.equal(submitFnSrc.includes('offline_unverified'), false, 'submitStaticBooking must not emit offline_unverified');
     assert.equal(submitFnSrc.includes('_enqueueOfflineBooking'), false, 'submitStaticBooking must not enqueue offline bookings');
-    assert.equal(submitFnSrc.includes('isOfflineDegraded = true'), false, 'submitStaticBooking must not mark bookings degraded');
 
     const htmlSrc = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
     assert.equal(htmlSrc.includes('embeddings'), false, 'index.html must not expose embeddings jargon');
@@ -3661,7 +3660,8 @@ describe('Auth Recovery Suite (Backend, Migration, Session, RBAC, HTTP E2E, Fron
       t.StorageEngine.init();
       t.CloudSync._enabled = false; // isolate POST /api/bookings path in unit test
 
-      const failCases = [
+      // 404/405 = host estático sin backend → respaldo local inmutable (no fallo cerrado).
+      const localSuccessCases = [
         {
           name: '404',
           fetchFn: async () => ({ status: 404, ok: false, headers: { get: () => 'text/html' }, text: async () => '<html>404</html>' }),
@@ -3671,7 +3671,31 @@ describe('Auth Recovery Suite (Backend, Migration, Session, RBAC, HTTP E2E, Fron
           name: '405',
           fetchFn: async () => ({ status: 405, ok: false, headers: { get: () => 'text/html' }, text: async () => '<html>405</html>' }),
           expectedStatus: 405
-        },
+        }
+      ];
+
+      for (const fc of localSuccessCases) {
+        resetCheckoutState();
+        nextFetch = fc.fetchFn;
+        await t.submitStaticBooking();
+        await new Promise((r) => setTimeout(r, 25));
+
+        // Respaldo local: no debe invocar handleBookingCreateFailure ni fallar cerrado.
+        assert.equal(t.calls.failures.length, 0, `${fc.name}: no debe fallar cerrado en 404/405`);
+        assert.equal(t.calls.steps.includes(4), true, `${fc.name}: debe avanzar al paso 4`);
+        assert.equal(t.calls.vouchers.length, 1, `${fc.name}: debe emitir pantalla de voucher`);
+        assert.ok(t.cart.createdBooking, `${fc.name}: cart.createdBooking debe poblarse`);
+        assert.match(t.cart.createdBooking.code, /^ARK-[A-Z0-9]{8}$/, `${fc.name}: código ARK-XXXXXXXX`);
+        assert.equal(t.cart.createdBooking.syncStatus, 'local_deferred', `${fc.name}: estado de respaldo local`);
+        assert.equal(t.cart.createdBooking.isOfflineDegraded, true, `${fc.name}: marcado como degradado local`);
+        assert.equal(t.BookingStore.all().length, 1, `${fc.name}: debe persistir reserva local`);
+        assert.equal(lsStore.get(t.STORAGE_KEYS.offlineQueue) || '[]', '[]', `${fc.name}: cola offline vacía`);
+        assert.equal(t.cart.isSubmitting, false, `${fc.name}: releaseLock() debe desbloquear`);
+        assert.equal(getEl('btn-submit-booking').classList.contains('btn-loading'), false, `${fc.name}: botón debe dejar de mostrar carga`);
+      }
+
+      // Errores reales de servidor/red (500, 503, HTML sin JSON, red, conflicto 409) siguen fallando cerrado.
+      const failClosedCases = [
         {
           name: '500',
           fetchFn: async () => ({
@@ -3720,30 +3744,30 @@ describe('Auth Recovery Suite (Backend, Migration, Session, RBAC, HTTP E2E, Fron
         }
       ];
 
-      for (const fc of failCases) {
+      for (const fc of failClosedCases) {
         resetCheckoutState();
         nextFetch = fc.fetchFn;
         await t.submitStaticBooking();
         await new Promise((r) => setTimeout(r, 25));
 
-        assert.equal(t.calls.failures.length, 1, `${fc.name}: handleBookingCreateFailure must be called`);
+        assert.equal(t.calls.failures.length, 1, `${fc.name}: handleBookingCreateFailure debe llamarse`);
         if (fc.expectedStatus !== undefined) {
-          assert.equal(t.calls.failures[0].status, fc.expectedStatus, `${fc.name}: expected status`);
+          assert.equal(t.calls.failures[0].status, fc.expectedStatus, `${fc.name}: estado esperado`);
         }
         if (fc.expectedCode !== undefined) {
-          assert.equal(t.calls.failures[0].code, fc.expectedCode, `${fc.name}: expected code`);
+          assert.equal(t.calls.failures[0].code, fc.expectedCode, `${fc.name}: código esperado`);
         }
-        assert.equal(t.calls.steps.includes(4), false, `${fc.name}: must NOT advance to step 4`);
-        assert.equal(t.calls.vouchers.length, 0, `${fc.name}: must NOT emit voucher screen`);
-        assert.equal(t.cart.createdBooking, null, `${fc.name}: cart.createdBooking must remain null`);
-        assert.equal(t.BookingStore.all().length, 0, `${fc.name}: must NOT persist local booking`);
-        assert.equal(lsStore.get(t.STORAGE_KEYS.offlineQueue) || '[]', '[]', `${fc.name}: offline queue must remain empty`);
-        assert.equal(t.cart.isSubmitting, false, `${fc.name}: releaseLock() must unlock isSubmitting`);
-        assert.equal(getEl('btn-submit-booking').classList.contains('btn-loading'), false, `${fc.name}: button loading class must clear`);
+        assert.equal(t.calls.steps.includes(4), false, `${fc.name}: no debe avanzar al paso 4`);
+        assert.equal(t.calls.vouchers.length, 0, `${fc.name}: no debe emitir pantalla de voucher`);
+        assert.equal(t.cart.createdBooking, null, `${fc.name}: cart.createdBooking debe permanecer null`);
+        assert.equal(t.BookingStore.all().length, 0, `${fc.name}: no debe persistir reserva local`);
+        assert.equal(lsStore.get(t.STORAGE_KEYS.offlineQueue) || '[]', '[]', `${fc.name}: cola offline vacía`);
+        assert.equal(t.cart.isSubmitting, false, `${fc.name}: releaseLock() debe desbloquear`);
+        assert.equal(getEl('btn-submit-booking').classList.contains('btn-loading'), false, `${fc.name}: clase de carga del botón debe limpiarse`);
 
         if (fc.expectedCode === 'slot_taken') {
-          assert.equal(t.calls.conflicts.length, 1, '409 slot_taken must show slot conflict alert');
-          assert.equal(t.calls.steps.includes(2), true, '409 slot_taken must return to step 2');
+          assert.equal(t.calls.conflicts.length, 1, '409 slot_taken debe mostrar alerta de conflicto de turno');
+          assert.equal(t.calls.steps.includes(2), true, '409 slot_taken debe regresar al paso 2');
         }
       }
 
