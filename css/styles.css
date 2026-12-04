@@ -5320,7 +5320,7 @@ body.holiday-season #booking-modal #booking-modal-header {
 /* ── B.1) Cinematic Catalog Card Imagery (2026 photography upgrade) ── */
 .catalog-card__img {
   transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
-  filter: brightness(0.9) contrast(1.1) saturate(1.15);
+  filter: none;
 }
 
 .group:hover .catalog-card__img {
@@ -5328,7 +5328,7 @@ body.holiday-season #booking-modal #booking-modal-header {
 }
 
 .catalog-card__overlay {
-  background: linear-gradient(to top, rgba(13, 8, 24, 1) 0%, rgba(13, 8, 24, 0.4) 50%, transparent 100%);
+  background: linear-gradient(to top, #0b0716 0%, rgba(11, 7, 23, 0.25) 18%, transparent 32%);
   pointer-events: none;
 }
 
@@ -5346,14 +5346,11 @@ body.holiday-season #booking-modal #booking-modal-header {
 }
 
 .catalog-card__overlay--apple {
-  background: linear-gradient(to top, rgba(11, 7, 23, 0.96) 0%, rgba(11, 7, 23, 0.35) 55%, transparent 100%);
+  background: linear-gradient(to top, #0b0716 0%, rgba(11, 7, 23, 0.25) 18%, transparent 32%);
   pointer-events: none;
 }
 
-.catalog-card__top-scrim {
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0) 100%);
-  pointer-events: none;
-}
+
 
 /* ── C) Tarjetas de Servicios Extras ───────────────────────────── */
 .extra-card {
