@@ -11061,25 +11061,7 @@ function renderCatalog(services, category = "Todos") {
     : services.filter(s => s.category === category);
 
   container.innerHTML = filtered.map(service => {
-    const isAppleStudioCard = service.id === 2 || service.id === 3 || service.id === 4;
-    const focalClass = service.image_position || (service.id === 2 || service.id === 4 ? "object-top" : (service.id === 3 ? "object-center" : ""));
-    const mediaHtml = isAppleStudioCard
-      ? `
-        <div class="catalog-card__media aspect-[4/3] w-full relative overflow-hidden rounded-t-2xl bg-[#090514]">
-          <img src="${service.image_url}" alt="${sanitizeInput(service.alt || service.name)}" loading="lazy" decoding="async" width="800" height="600" class="catalog-card__img catalog-card__img--apple filter-none opacity-100 w-full h-full object-cover ${focalClass} transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]" />
-          <div class="catalog-card__overlay catalog-card__overlay--apple absolute inset-0 pointer-events-none"></div>
-          <span class="absolute bottom-3 left-4 z-10 text-xs font-semibold px-2.5 py-1 rounded-md bg-black/65 backdrop-blur-md border border-white/15 text-white shadow-sm">
-            ${sanitizeInput(service.category)}
-          </span>
-        </div>`
-      : `
-        <div class="catalog-card__media aspect-[4/3] w-full relative overflow-hidden rounded-t-2xl bg-[#090514]">
-          <img src="${service.image_url}" alt="${sanitizeInput(service.alt || service.name)}" loading="lazy" decoding="async" width="800" height="600" class="catalog-card__img filter-none opacity-100 w-full h-full object-cover" />
-          <div class="catalog-card__overlay absolute inset-0"></div>
-          <span class="absolute bottom-3 left-4 text-xs font-semibold px-2.5 py-1 rounded-md bg-black/65 backdrop-blur-md border border-white/15 text-white shadow-sm">
-            ${sanitizeInput(service.category)}
-          </span>
-        </div>`;
+    const focalClass = service.image_position || "object-center";
 
     return `
     <div class="glass-panel rounded-2xl overflow-hidden flex flex-col justify-between group transform hover:-translate-y-2 transition-all duration-300 relative">
@@ -11089,11 +11071,18 @@ function renderCatalog(services, category = "Todos") {
         </span>
       ` : ""}
 
-      <div>${mediaHtml}
+      <div>
+        <div class="catalog-card__media aspect-[4/3] w-full relative overflow-hidden rounded-t-2xl bg-[#090514]">
+          <img src="${service.image_url}" alt="${sanitizeInput(service.alt || service.name)}" loading="lazy" decoding="async" width="800" height="600" class="catalog-card__img catalog-card__img--apple filter-none opacity-100 w-full h-full object-cover ${focalClass} transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]" />
+          <div class="catalog-card__overlay catalog-card__overlay--apple absolute inset-0 pointer-events-none"></div>
+          <span class="absolute bottom-3 left-4 z-10 text-xs font-semibold px-2.5 py-1 rounded-md bg-black/65 backdrop-blur-md border border-white/15 text-white shadow-sm">
+            ${sanitizeInput(service.category)}
+          </span>
+        </div>
 
         <div class="p-6">
           <h3 class="text-xl font-bold text-white group-hover:text-purple-300 transition-colors">${sanitizeInput(service.name)}</h3>
-          <p class="text-sm text-gray-400 mt-2 line-clamp-3 leading-relaxed">${sanitizeInput(service.description)}</p>
+          <p class="text-sm text-slate-200 mt-2 line-clamp-3 leading-relaxed">${sanitizeInput(service.description)}</p>
 
           <div class="mt-4 pt-4 border-t border-white/10 space-y-2 tabular-nums">
             <div class="flex items-center text-xs text-slate-300 font-medium tabular-nums">
