@@ -248,7 +248,8 @@ const CATALOG_SERVICES = [
     setup_display: "1 hora antes",
     teardown_display: "30 min después",
     tech_specs: "Voz / Instrumento solista, pistas backing tracks HD y audio personal.",
-    image_url: "https://images.unsplash.com/photo-1520523839897-bd0b52f945a0?q=80&w=1200&auto=format&fit=crop",
+    image_url: "img/solista-instrumental.jpg",
+    image_position: "object-top",
     alt: "Solista Instrumental en vivo",
     badge: "Ideal Coctel",
     is_popular: false

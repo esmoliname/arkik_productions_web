@@ -5317,36 +5317,25 @@ body.holiday-season #booking-modal #booking-modal-header {
   white-space: nowrap;
 }
 
-/* ── B.1) Cinematic Catalog Card Imagery (2026 photography upgrade) ── */
-.catalog-card__img {
-  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
-  filter: none;
-}
-
-.group:hover .catalog-card__img {
-  transform: scale(1.08);
-}
-
-.catalog-card__overlay {
-  background: linear-gradient(to top, #0b0716 0%, rgba(11, 7, 23, 0.25) 18%, transparent 32%);
-  pointer-events: none;
-}
-
-/* Apple Optical Finish — Cuarteto Arkik, Trío Acústico Premium & Dúo Íntimo Arkik */
+/* ── B.1) Unified Apple Optical Catalog Imagery ── */
+.catalog-card__img,
 .catalog-card__img--apple {
   filter: none;
+  opacity: 1;
   transform: translateZ(0);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.group:hover .catalog-card__img,
 .group:hover .catalog-card__img--apple {
   transform: scale(1.04);
 }
 
+.catalog-card__overlay,
 .catalog-card__overlay--apple {
-  background: linear-gradient(to top, #0b0716 0%, rgba(11, 7, 23, 0.25) 18%, transparent 32%);
+  background: linear-gradient(to top, #0b0716 0%, rgba(11, 7, 23, 0.22) 16%, transparent 30%);
   pointer-events: none;
 }
 
