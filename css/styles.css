@@ -2947,12 +2947,24 @@ footer>.max-w-7xl {
 }
 
 .admin-booking-row {
-  transition: border-color 0.25s ease, background 0.25s ease, transform 0.25s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .admin-booking-row:hover {
-  border-color: rgba(168, 85, 247, 0.5);
-  box-shadow: 0 10px 30px -12px rgba(168, 85, 247, 0.45);
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.82);
+}
+
+.admin-booking-card--apple {
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: #0d0f16;
+  -webkit-font-smoothing: antialiased;
+}
+
+.admin-booking-card--apple .font-mono,
+.admin-booking-card--apple .admin-booking-code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ============================================================
@@ -8902,16 +8914,16 @@ body.rack-preview-open {
 }
 
 .owner-kpi-ministrip .owner-kpi-strip-card {
-  background: linear-gradient(155deg, rgba(11, 8, 22, 0.94) 0%, rgba(6, 4, 14, 0.98) 100%);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: #0d0f16;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .owner-kpi-ministrip .owner-kpi-strip-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65), 0 0 18px rgba(16, 185, 129, 0.14);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.65);
 }
 
 #admin-status-filters {
@@ -8926,18 +8938,18 @@ body.rack-preview-open {
 .owner-action-toolbar .owner-toolbar-btn,
 .owner-action-toolbar button {
   min-height: 44px;
-  white-space: nowrap;
   user-select: none;
 }
 
-@media (max-width: 640px) {
-  .owner-action-toolbar .owner-toolbar-btn {
-    flex: 1 1 calc(50% - 0.5rem);
-  }
+.owner-action-toolbar--apple button {
+  white-space: normal;
+  line-height: 1.25;
+  text-align: center;
+}
 
-  .owner-action-toolbar .owner-toolbar-btn[data-action="whatsapp"] {
-    flex: 1 1 100%;
-    margin-left: 0;
+@media (min-width: 640px) {
+  .owner-action-toolbar--apple button {
+    white-space: nowrap;
   }
 }
 
