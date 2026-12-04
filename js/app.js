@@ -6755,12 +6755,10 @@ function bookingCard(b) {
   const isConfirmedOrDone = b.status === "confirmada" || b.status === "realizada";
   const isCancelled = b.status === "cancelada";
 
-  const voucherThumbBadge = b.voucherImage
-    ? `<img src="${b.voucherImage}" alt="Miniatura SINPE" loading="lazy" decoding="async" width="16" height="16" class="w-4 h-4 rounded object-cover border border-sky-400/50 shrink-0">`
-    : `<svg class="w-4 h-4 text-sky-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>`;
+  const voucherThumbBadge = `<svg class="w-4 h-4 text-sky-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>`;
   const voucherMissingWarn = hasVoucherAttached
-    ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[10px] font-mono font-semibold leading-none">Adjunto</span>`
-    : `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/35 text-amber-300 text-[10px] font-semibold leading-none">Sin adjunto</span>`;
+    ? `<span class="bg-sky-400/15 text-sky-200 border border-sky-400/30 text-[11px] px-2 py-0.5 rounded-md font-medium leading-none">Adjunto</span>`
+    : `<span class="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/35 text-amber-300 text-[11px] font-medium leading-none">Sin adjunto</span>`;
 
   return `
   <article class="admin-booking-row admin-booking-card--apple bg-[#0d0f16] border border-white/[0.09] hover:border-white/20 rounded-2xl sm:rounded-3xl p-4 sm:p-6 mb-4 transition-all duration-200 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.75)] ${isPending ? "border-l-[3px] border-l-amber-400/90" : ""}" data-id="${b.code}">
