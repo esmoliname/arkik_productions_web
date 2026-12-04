@@ -194,7 +194,8 @@ const CATALOG_SERVICES = [
     setup_display: "2 horas antes",
     teardown_display: "1 hora después",
     tech_specs: "4 Músicos en escena, percusión, bajo, guitarra/teclado, voz principal y PA estéreo.",
-    image_url: "https://images.unsplash.com/photo-1465847899084-d164df4dedc6?q=80&w=1200&auto=format&fit=crop",
+    image_url: "img/cuarteto-arkik.jpg",
+    image_position: "object-top",
     alt: "Cuarteto Arkik en presentación en vivo",
     badge: "Versatilidad Total",
     is_popular: false
@@ -211,7 +212,8 @@ const CATALOG_SERVICES = [
     setup_display: "1h 45m antes",
     teardown_display: "45 min después",
     tech_specs: "3 Músicos en vivo, instrumentos acústicos/eléctricos y microfonía profesional.",
-    image_url: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=1200&auto=format&fit=crop",
+    image_url: "img/trio-acustico-premium.jpg",
+    image_position: "object-center",
     alt: "Trío Acústico Premium para recepción elegante",
     badge: "Elegancia Pura",
     is_popular: false
@@ -228,7 +230,8 @@ const CATALOG_SERVICES = [
     setup_display: "1.5 horas antes",
     teardown_display: "1 hora después",
     tech_specs: "2 Músicos en vivo, 1 instrumento armónico y sistema de audio estéreo.",
-    image_url: "https://images.unsplash.com/photo-1469488865564-c2de10f69f96?q=80&w=1200&auto=format&fit=crop",
+    image_url: "img/duo-intimo-arkik.jpg",
+    image_position: "object-top",
     alt: "Dúo Íntimo Arkik para ceremonia o coctél privado",
     badge: "Recomendado Ceremonia",
     is_popular: false
