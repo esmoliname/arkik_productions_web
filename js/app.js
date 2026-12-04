@@ -11060,7 +11060,29 @@ function renderCatalog(services, category = "Todos") {
     ? services
     : services.filter(s => s.category === category);
 
-  container.innerHTML = filtered.map(service => `
+  container.innerHTML = filtered.map(service => {
+    const isAppleStudioCard = service.id === 2 || service.id === 3 || service.id === 4;
+    const focalClass = service.image_position || (service.id === 2 || service.id === 4 ? "object-top" : (service.id === 3 ? "object-center" : ""));
+    const mediaHtml = isAppleStudioCard
+      ? `
+        <div class="catalog-card__media aspect-[4/3] w-full relative overflow-hidden rounded-t-2xl bg-[#090514]">
+          <img src="${service.image_url}" alt="${sanitizeInput(service.alt || service.name)}" loading="lazy" decoding="async" width="800" height="600" class="catalog-card__img catalog-card__img--apple w-full h-full object-cover ${focalClass} transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]" />
+          <div class="catalog-card__top-scrim absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/45 via-transparent to-transparent pointer-events-none"></div>
+          <div class="catalog-card__overlay catalog-card__overlay--apple absolute inset-0 pointer-events-none"></div>
+          <span class="absolute bottom-3 left-4 z-10 text-xs font-semibold px-2.5 py-1 rounded-md bg-purple-950/80 border border-purple-500/40 text-purple-300">
+            ${sanitizeInput(service.category)}
+          </span>
+        </div>`
+      : `
+        <div class="catalog-card__media aspect-[4/3] w-full relative overflow-hidden rounded-t-2xl bg-[#090514]">
+          <img src="${service.image_url}" alt="${sanitizeInput(service.alt || service.name)}" loading="lazy" decoding="async" width="800" height="600" class="catalog-card__img w-full h-full object-cover" />
+          <div class="catalog-card__overlay absolute inset-0"></div>
+          <span class="absolute bottom-3 left-4 text-xs font-semibold px-2.5 py-1 rounded-md bg-purple-950/80 border border-purple-500/40 text-purple-300">
+            ${sanitizeInput(service.category)}
+          </span>
+        </div>`;
+
+    return `
     <div class="glass-panel rounded-2xl overflow-hidden flex flex-col justify-between group transform hover:-translate-y-2 transition-all duration-300 relative">
       ${service.badge ? `
         <span class="absolute top-4 right-4 z-10 bg-gradient-to-r from-purple-600 to-pink-600 text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg">
@@ -11068,14 +11090,7 @@ function renderCatalog(services, category = "Todos") {
         </span>
       ` : ""}
 
-      <div>
-        <div class="catalog-card__media aspect-[4/3] w-full relative overflow-hidden rounded-t-2xl bg-[#090514]">
-          <img src="${service.image_url}" alt="${sanitizeInput(service.alt || service.name)}" loading="lazy" decoding="async" width="800" height="600" class="catalog-card__img w-full h-full object-cover" />
-          <div class="catalog-card__overlay absolute inset-0"></div>
-          <span class="absolute bottom-3 left-4 text-xs font-semibold px-2.5 py-1 rounded-md bg-purple-950/80 border border-purple-500/40 text-purple-300">
-            ${sanitizeInput(service.category)}
-          </span>
-        </div>
+      <div>${mediaHtml}
 
         <div class="p-6">
           <h3 class="text-xl font-bold text-white group-hover:text-purple-300 transition-colors">${sanitizeInput(service.name)}</h3>
@@ -11111,7 +11126,8 @@ function renderCatalog(services, category = "Todos") {
         </button>
       </div>
     </div>
-  `).join("");
+  `;
+  }).join("");
 }
 
 // ---- Multimedia Gallery (Biblioteca Multimedia & Bento-Grid Showcase) ----
@@ -13658,7 +13674,7 @@ function counterRow({ key, name, tag, unitPrice, priceText, value, max }) {
   const atMax = value >= max;
   const btnDisabled = " is-disabled";
   return `
-    <div class="extra-card">
+    <div class="extra-card${value > 0 ? " extra-card--active" : ""}">
       <div class="extra-card__info">
         <div class="extra-card__head">
           <span class="extra-card__name">${sanitizeInput(name)}</span>
@@ -13668,9 +13684,9 @@ function counterRow({ key, name, tag, unitPrice, priceText, value, max }) {
       </div>
       <div class="extra-card__controls">
         <div class="extra-stepper">
-          <button type="button" onclick="adjustExtra('${key}', -1)" ${atMin ? "disabled" : ""} class="extra-step-btn min-w-[44px] min-h-[44px]${atMin ? btnDisabled : ""}" aria-label="Disminuir ${sanitizeInput(name)}">−</button>
+          <button type="button" onclick="adjustExtra('${key}', -1)" ${atMin ? "disabled" : ""} class="extra-step-btn${atMin ? btnDisabled : ""}" aria-label="Disminuir ${sanitizeInput(name)}">−</button>
           <span class="extra-stepper__value" aria-live="polite">${value}</span>
-          <button type="button" onclick="adjustExtra('${key}', 1)" ${atMax ? "disabled" : ""} class="extra-step-btn min-w-[44px] min-h-[44px]${atMax ? btnDisabled : ""}" aria-label="Aumentar ${sanitizeInput(name)}">+</button>
+          <button type="button" onclick="adjustExtra('${key}', 1)" ${atMax ? "disabled" : ""} class="extra-step-btn${atMax ? btnDisabled : ""}" aria-label="Aumentar ${sanitizeInput(name)}">+</button>
         </div>
         <span class="extra-card__price-badge">${sanitizeInput(unitPrice)}</span>
       </div>

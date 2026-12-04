@@ -72,7 +72,7 @@
     rel="stylesheet">
 
   <!-- Custom Styles -->
-  <link rel="stylesheet" href="css/styles.css?v=20261202">
+  <link rel="stylesheet" href="css/styles.css?v=20261204">
 
   <!-- html2pdf.js for Professional PDF Quotation & Report Export -->
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"
@@ -1536,11 +1536,18 @@
                 <span id="modal-service-duration-badge" class="format-card__eyebrow">Formato Seleccionado (2 Horas
                   Estándar)</span>
                 <h4 id="modal-service-name" class="format-card__title">Banda Completa</h4>
-                <p id="modal-service-desc" class="format-card__desc mt-1">Cargando...</p>
+                <p id="modal-service-desc" class="format-card__desc text-slate-100 text-sm sm:text-[15px] leading-relaxed font-normal mt-2 mb-3.5">Cargando...</p>
                 <!-- Logistics Setup & Teardown Metadata (rendered by app.js) -->
-                <div id="modal-service-logistics" class="mt-2.5 flex flex-col gap-1 text-[11px]"></div>
+                <div id="modal-service-logistics" class="mt-2 flex flex-wrap gap-2"></div>
               </div>
-              <span id="modal-service-price" class="format-card__price shrink-0">₡650,000</span>
+              <div class="shrink-0">
+                <span id="modal-service-rate-label" class="text-sky-300/85 text-[11px] font-semibold tracking-wider uppercase block">TARIFA BASE (2 HRS)</span>
+                <span id="modal-service-price" class="format-card__price text-white font-bold text-2xl sm:text-3xl tracking-tight tabular-nums whitespace-nowrap">₡650,000</span>
+              </div>
+              <!-- Micro-destello decorativo navideño (solo visible con body.holiday-season) -->
+              <svg class="format-card__sparkle" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="#f8fafc">
+                <path d="M12 2.5 13.2 6.7 17.4 9 14 10.2 12 14.2 10 10.2 6.6 9 10.8 6.7 12 2.5z"/>
+              </svg>
             </div>
 
             <div>
@@ -2082,16 +2089,16 @@
 
         <!-- ZONA 3: Barra Inferior de Acción Fija (flex-shrink-0 + safe-area-inset-bottom) -->
         <div id="booking-modal-footer"
-          class="booking-modal-footer flex-shrink-0 w-full bg-[#0b0717]/98 border-t border-white/10 px-4 pt-3 sm:px-6 z-20">
+          class="booking-modal-footer flex-shrink-0 w-full bg-[#090a0f] border-t border-white/10 px-4 pt-3 sm:px-6 z-20">
 
           <!-- Footer Paso 1 -->
           <div id="modal-footer-step-1" class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 w-full">
-            <div class="flex items-center justify-between sm:justify-start gap-3 px-3 py-2 rounded-xl bg-white/[0.04] border border-purple-500/25">
+            <div class="flex items-center justify-between sm:justify-start gap-3 px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10">
               <div class="flex items-center gap-2 min-w-0">
-                <span class="text-xs font-bold text-slate-300 uppercase tracking-wider whitespace-nowrap">Subtotal Cotizado</span>
+                <span class="text-slate-400 text-xs font-semibold tracking-wider uppercase whitespace-nowrap">SUBTOTAL COTIZADO</span>
                 <span class="tot-badge" aria-hidden="true">Total</span>
               </div>
-              <span class="calc-subtotal font-mono font-extrabold text-lg sm:text-xl text-purple-300 tabular-nums whitespace-nowrap">₡0</span>
+              <span class="calc-subtotal text-white text-xl sm:text-2xl font-bold tabular-nums whitespace-nowrap">₡0</span>
             </div>
             <button onclick="goToStep(2)" class="btn-cta-primary w-full sm:w-auto min-h-[48px]">
               <span>Siguiente: Fecha</span>
@@ -3219,9 +3226,9 @@
   </div>
 
   <!-- Pure Static JavaScript Modules (deferred to prevent render-blocking) -->
-  <script src="js/data.js?v=20261129"></script>
+  <script src="js/data.js?v=20261204"></script>
   <script src="js/api.js?v=20261129"></script>
-  <script defer src="js/app.js?v=20261129"></script>
+  <script defer src="js/app.js?v=20261204"></script>
 </body>
 
 </html>

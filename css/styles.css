@@ -4329,6 +4329,14 @@ select.ark-input:active {
   }
 }
 
+/* Detalle navideño: cabecera del cotizador escarchada cuando body.holiday-season */
+body.holiday-season #booking-modal #booking-modal-header {
+  background: #0b0717 radial-gradient(ellipse at 50% 0%, rgba(186, 230, 253, 0.10) 0%, transparent 65%);
+  border-top: 2px solid transparent;
+  border-image-source: linear-gradient(90deg, transparent 0%, rgba(186, 230, 253, 0.65) 25%, rgba(253, 230, 138, 0.75) 50%, rgba(196, 181, 253, 0.65) 75%, transparent 100%);
+  border-image-slice: 1;
+}
+
 /* Desktop (>=1024px): wide card */
 @media (min-width: 1024px) {
   #booking-modal #modal-card {
@@ -4523,14 +4531,11 @@ select.ark-input:active {
 
 /* --- ACTIVE (mobile): vibrant purple pill + expanding label --- */
 #booking-modal .modal-stepper-node.text-purple-300 .modal-stepper-badge {
-  background: #9333ea;
-  /* bg-purple-600 */
+  background: linear-gradient(to bottom right, #38bdf8 0%, #a855f7 55%, #fde68a 100%);
   color: #ffffff;
   border-color: transparent;
-  box-shadow: 0 0 12px rgba(168, 85, 247, 0.5),
-    0 0 0 2px rgba(192, 132, 252, 0.6);
-  /* ring-2 ring-purple-400 + glow */
-  transform: scale(1.04);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+  transform: scale(1);
 }
 
 #booking-modal .modal-stepper-node.text-purple-300 .modal-stepper-label {
@@ -4562,12 +4567,9 @@ select.ark-input:active {
 
 /* --- UPCOMING (mobile): minimalist glass dot, number only --- */
 #booking-modal .modal-stepper-node.text-gray-500 .modal-stepper-badge {
-  background: rgba(255, 255, 255, 0.1);
-  /* bg-white/10 */
-  color: #9ca3af;
-  /* text-gray-400 */
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  /* border-white/10 */
+  background: rgba(255, 255, 255, 0.04);
+  color: #94a3b8;
+  border: 1px solid rgba(255, 255, 255, 0.10);
   box-shadow: none;
   transform: scale(1);
 }
@@ -4624,24 +4626,20 @@ select.ark-input:active {
     line-height: 1.2;
   }
 
-  /* ACTIVE card: purple glass, white semibold text, soft shadow */
+  /* ACTIVE card: superficie neutra con acento sky, texto blanco semibold */
   #booking-modal .modal-stepper-node.text-purple-300 {
-    background: rgba(168, 85, 247, 0.15);
-    /* bg-purple-500/15 */
-    border-color: rgba(168, 85, 247, 0.6);
-    /* border-purple-500/60 */
+    background: rgba(255, 255, 255, 0.03);
+    border-color: rgba(56, 189, 248, 0.45);
     color: #ffffff;
     font-weight: 600;
-    /* font-semibold */
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-    /* shadow-md */
   }
 
   #booking-modal .modal-stepper-node.text-purple-300 .modal-stepper-badge {
-    background: #9333ea;
+    background: linear-gradient(to bottom right, #38bdf8 0%, #a855f7 55%, #fde68a 100%);
     color: #ffffff;
     border-color: transparent;
-    box-shadow: 0 0 0 2px rgba(192, 132, 252, 0.5);
+    box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
     transform: scale(1);
   }
 
@@ -4662,20 +4660,23 @@ select.ark-input:active {
     box-shadow: none;
   }
 
-  /* UPCOMING card: dimmed, gentle hover lift */
+  /* UPCOMING card: superficie neutra, texto slate-400 */
   #booking-modal .modal-stepper-node.text-gray-500 {
-    opacity: 0.5;
-    color: #9ca3af;
+    opacity: 1;
+    color: #94a3b8;
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.10);
   }
 
   #booking-modal .modal-stepper-node.text-gray-500:hover {
-    opacity: 0.75;
+    opacity: 1;
+    border-color: rgba(255, 255, 255, 0.18);
   }
 
   #booking-modal .modal-stepper-node.text-gray-500 .modal-stepper-badge {
-    background: rgba(255, 255, 255, 0.08);
-    color: #9ca3af;
-    border-color: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+    color: #94a3b8;
+    border: 1px solid rgba(255, 255, 255, 0.10);
     box-shadow: none;
   }
 
@@ -5243,18 +5244,29 @@ select.ark-input:active {
 /* ── B) Tarjeta de Formato Seleccionado ────────────────────────── */
 .format-card {
   position: relative;
-  background: linear-gradient(135deg, var(--ark-bg-card-deep) 0%, var(--ark-bg-card) 100%);
-  border: 1px solid var(--ark-border);
-  border-left: 5px solid var(--ark-accent);
+  background: #11131c;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-left-width: 3px;
+  border-left-color: transparent;
   border-radius: 1rem;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.7);
   transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+  overflow: hidden;
+}
+
+.format-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: linear-gradient(to bottom right, #38bdf8 0%, #a855f7 55%, #fde68a 100%);
+  pointer-events: none;
 }
 
 .format-card:hover {
-  border-color: rgba(139, 92, 246, 0.6);
+  border-color: rgba(255, 255, 255, 0.18);
 }
 
 .format-card__eyebrow {
@@ -5273,25 +5285,46 @@ select.ark-input:active {
 }
 
 .format-card__desc {
-  font-size: 0.75rem;
-  color: var(--ark-text-secondary);
-  line-height: 1.4;
+  color: #f1f5f9;
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.625;
+  margin-top: 0.5rem;
+  margin-bottom: 0.875rem;
+}
+
+@media (min-width: 640px) {
+  .format-card__desc {
+    font-size: 15px;
+  }
 }
 
 .format-card__price {
-  font-size: 1.375rem;
-  font-weight: 800;
-  color: var(--ark-text-primary);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 640px) {
+  .format-card__price {
+    font-size: 1.875rem;
+  }
 }
 
 .format-card__time {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  font-family: ui-monospace, 'Cascadia Mono', Consolas, 'Courier New', monospace;
-  font-size: 11px;
-  color: var(--ark-text-secondary);
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: #94a3b8;
+  white-space: nowrap;
 }
 
 /* ── B.1) Cinematic Catalog Card Imagery (2026 photography upgrade) ── */
@@ -5309,6 +5342,29 @@ select.ark-input:active {
   pointer-events: none;
 }
 
+/* Apple Optical Finish — Cuarteto Arkik, Trío Acústico Premium & Dúo Íntimo Arkik */
+.catalog-card__img--apple {
+  filter: none;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group:hover .catalog-card__img--apple {
+  transform: scale(1.04);
+}
+
+.catalog-card__overlay--apple {
+  background: linear-gradient(to top, rgba(11, 7, 23, 0.96) 0%, rgba(11, 7, 23, 0.35) 55%, transparent 100%);
+  pointer-events: none;
+}
+
+.catalog-card__top-scrim {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0) 100%);
+  pointer-events: none;
+}
+
 /* ── C) Tarjetas de Servicios Extras ───────────────────────────── */
 .extra-card {
   display: flex;
@@ -5316,19 +5372,20 @@ select.ark-input:active {
   justify-content: space-between;
   gap: 1rem;
   padding: 1rem;
-  background: var(--ark-bg-card);
-  border: 1px solid var(--ark-border);
-  border-radius: 12px;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.2s ease,
-    background-color 0.2s ease;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 1.5rem;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .extra-card:hover {
-  border-color: rgba(139, 92, 246, 0.6);
-  background: rgba(139, 92, 246, 0.08);
-  box-shadow: 0 8px 20px rgba(139, 92, 246, 0.15);
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.extra-card.extra-card--active {
+  border-color: rgba(56, 189, 248, 0.40);
+  background: rgba(14, 165, 233, 0.05);
 }
 
 .extra-card__info {
@@ -5381,35 +5438,34 @@ select.ark-input:active {
 }
 
 .extra-step-btn {
-  min-width: 44px;
-  min-height: 44px;
-  width: 44px;
-  height: 44px;
+  min-width: 2.25rem;
+  min-height: 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
   touch-action: manipulation;
-  border-radius: 9999px;
+  border-radius: 0.75rem;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--ark-border);
-  color: var(--ark-text-primary);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
   font-size: 1rem;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 0.2s ease, opacity 0.2s ease,
-    background-color 0.2s ease, color 0.2s ease;
+  transition: all 0.2s ease;
 }
 
 .extra-step-btn:hover:not(:disabled) {
-  background: var(--ark-accent);
-  color: var(--ark-price-badge-text);
-  border-color: transparent;
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
 }
 
 .extra-step-btn:active:not(:disabled) {
-  transform: scale(0.9);
+  transform: scale(0.95);
 }
 
 .extra-step-btn:disabled {
@@ -5428,15 +5484,21 @@ select.ark-input:active {
 }
 
 .extra-card__price-badge {
-  background: var(--ark-price-badge-bg);
-  color: var(--ark-price-badge-text);
-  font-size: 0.6875rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  padding: 0.375rem 0.625rem;
-  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: #e2e8f0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.75rem;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 640px) {
+  .extra-card__price-badge {
+    font-size: 0.875rem;
+  }
 }
 
 /* ── D) Formulario Paso 3 ──────────────────────────────────────── */
@@ -5602,15 +5664,15 @@ select.ark-input:active {
 }
 
 .btn-cta-primary {
-  background: var(--ark-btn-gradient);
-  color: var(--ark-text-primary);
+  background: linear-gradient(135deg, #3b82f6 0%, #7c3aed 55%, #9333ea 100%);
+  color: #ffffff;
   border: 1px solid transparent;
-  box-shadow: var(--ark-btn-shadow);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
 .btn-cta-primary:hover:not(:disabled) {
   transform: scale(1.02);
-  box-shadow: var(--ark-btn-shadow-hover);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 10px 30px rgba(0, 0, 0, 0.5);
 }
 
 .btn-cta-primary:active:not(:disabled) {
@@ -5715,9 +5777,8 @@ textarea:disabled,
    El scroll vive exclusivamente en #booking-modal-body (.booking-modal-body). */
 #booking-modal .modal-card,
 #booking-modal #modal-card {
-  background-color: rgba(11, 7, 23, 0.96);
-  background:
-    radial-gradient(ellipse at top, #1a1028 0%, #0b061a 100%);
+  background: #090a0f;
+  border: 1px solid rgba(255, 255, 255, 0.10);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
   overflow: hidden;
