@@ -2880,16 +2880,14 @@ describe('Auth Recovery Suite (Backend, Migration, Session, RBAC, HTTP E2E, Fron
     }
   });
 
-  test('38: Strict Zero-Trust production frontend removes local PIN fallbacks and fails closed on 404/405/503/HTML/network', async () => {
+  test('38: Zero-Trust production strict fail-closed vs static preview demo mode (404/405 on *.github.io, *.pages.dev, localhost)', async () => {
     const dataSrc = fs.readFileSync(path.join(REPO, 'js', 'data.js'), 'utf8');
     const apiSrc = fs.readFileSync(path.join(REPO, 'js', 'api.js'), 'utf8');
     const appSrc = fs.readFileSync(path.join(REPO, 'js', 'app.js'), 'utf8');
 
     assert.equal(appSrc.includes('verifyLocal'), false, 'main js/app.js must not ship verifyLocal');
-    assert.equal(appSrc.includes('isStaticPreviewHost'), false, 'main js/app.js must not ship isStaticPreviewHost');
-    assert.equal(appSrc.includes('isStaticHostingStatus'), false, 'main js/app.js must not ship isStaticHostingStatus');
-    assert.equal(appSrc.includes('"2580"') || appSrc.includes("'2580'"), false, 'main js/app.js must not contain hardcoded PIN 2580');
-    assert.equal(appSrc.includes('"1234"') || appSrc.includes("'1234'"), false, 'main js/app.js must not contain hardcoded PIN 1234');
+    assert.equal(appSrc.includes('"2580"') || appSrc.includes("'2580'"), false, 'main js/app.js must not contain hardcoded plaintext PIN 2580');
+    assert.equal(appSrc.includes('"1234"') || appSrc.includes("'1234'"), false, 'main js/app.js must not contain hardcoded plaintext PIN 1234');
 
     function mountFrontend(hostname) {
       let nextFetch = async () => ({ status: 404, ok: false, headers: { get: () => 'text/html' }, text: async () => '<!DOCTYPE html><html>404</html>' });
@@ -2972,7 +2970,7 @@ describe('Auth Recovery Suite (Backend, Migration, Session, RBAC, HTTP E2E, Fron
       vm.runInContext(dataSrc, sandbox, { filename: 'js/data.js' });
       vm.runInContext(apiSrc, sandbox, { filename: 'js/api.js' });
       vm.runInContext(
-        appSrc + '\nwindow.__TEST_ZEROTRUST__ = { SecurityModule, AdminModule, BookingStore, PriceManager, AvailabilityManager, ADMIN_SESSION, SafeStorage };',
+        appSrc + '\nwindow.__TEST_ZEROTRUST__ = { SecurityModule, AdminModule, BookingStore, PriceManager, AvailabilityManager, ADMIN_SESSION, SafeStorage, STORAGE_KEYS };',
         sandbox,
         { filename: 'js/app.js' }
       );
@@ -2993,6 +2991,7 @@ describe('Auth Recovery Suite (Backend, Migration, Session, RBAC, HTTP E2E, Fron
         ssStore,
         toasts,
         wasPortalOpened: () => portalOpened,
+        resetPortalFlag: () => { portalOpened = false; },
         setFetch: (fn) => { nextFetch = fn; },
         cleanup: () => {
           for (const id of activeTimeouts) clearTimeout(id);
@@ -3004,11 +3003,15 @@ describe('Auth Recovery Suite (Backend, Migration, Session, RBAC, HTTP E2E, Fron
     }
 
     const prod = mountFrontend('arkik-productions.vercel.app');
-    const ghOrigin = mountFrontend('arkik-org.github.io');
+    const customProd = mountFrontend('www.arkikproductions.cr');
+    const ghPreview = mountFrontend('esmoliname.github.io');
+    const cfPreview = mountFrontend('arkik-productions.pages.dev');
+    const localPreview = mountFrontend('localhost');
     try {
       assert.equal(typeof prod.mod.SecurityModule.verifyLocal, 'undefined');
 
-      for (const env of [prod, ghOrigin]) {
+      // A) Production domains ALWAYS fail closed on 404, 405, 503, 200 HTML, and network errors
+      for (const env of [prod, customProd]) {
         env.setFetch(async () => ({
           status: 404,
           ok: false,
@@ -3030,6 +3033,22 @@ describe('Auth Recovery Suite (Backend, Migration, Session, RBAC, HTTP E2E, Fron
         assert.equal(r405.ok, false);
         assert.equal(r405.infraError, true);
 
+        for (const status of [404, 405, 503]) {
+          env.setFetch(async () => ({
+            status,
+            ok: false,
+            headers: { get: () => 'application/json' },
+            text: async () => JSON.stringify({ success: false, error: { code: 'err', message: 'Denied' } })
+          }));
+          const dashFail = await env.mod.AdminModule.loadProtectedAdminData('owner', { keepLoginOpenOnError: true });
+          assert.equal(dashFail.ok, false);
+          assert.equal(dashFail.status, status);
+          assert.equal(env.wasPortalOpened(), false);
+        }
+      }
+
+      // B) ALL hosts (including static preview) MUST fail closed on 503, 500, 401, 429, 200 HTML, and network errors
+      for (const env of [prod, ghPreview, cfPreview, localPreview]) {
         env.setFetch(async () => ({
           status: 503,
           ok: false,
@@ -3056,24 +3075,75 @@ describe('Auth Recovery Suite (Backend, Migration, Session, RBAC, HTTP E2E, Fron
         assert.equal(rNet.ok, false);
         assert.equal(rNet.infraError, true);
 
-        for (const status of [404, 405, 503]) {
-          env.setFetch(async () => ({
-            status,
-            ok: false,
-            headers: { get: () => 'application/json' },
-            text: async () => JSON.stringify({ success: false, error: { code: 'err', message: 'Denied' } })
-          }));
-          const dashFail = await env.mod.AdminModule.loadProtectedAdminData('owner', { keepLoginOpenOnError: true });
-          assert.equal(dashFail.ok, false);
-          assert.equal(dashFail.status, status);
-          assert.equal(env.wasPortalOpened(), false);
-        }
-
         env.setFetch(async () => { throw new TypeError('Failed to fetch'); });
         const dashNet = await env.mod.AdminModule.loadProtectedAdminData('owner', { keepLoginOpenOnError: true });
         assert.equal(dashNet.ok, false);
         assert.equal(dashNet.status, 0);
         assert.equal(env.wasPortalOpened(), false);
+      }
+
+      // C) Static preview hosts (*.github.io, *.pages.dev, localhost) enable local demo session ONLY on 404/405 after valid PIN (2580 owner / 1234 it)
+      for (const [idx, previewEnv] of [ghPreview, cfPreview, localPreview].entries()) {
+        const statusCode = idx === 1 ? 405 : 404;
+        previewEnv.lsStore.set(previewEnv.mod.STORAGE_KEYS.bookings, JSON.stringify([
+          { code: 'ARK-PREV0001', clientName: 'Cliente Preview', selectedDate: '2026-12-28', selectedTime: '18:00', status: 'pendiente' }
+        ]));
+        previewEnv.lsStore.set(previewEnv.mod.STORAGE_KEYS.availability, JSON.stringify({
+          '2026-12-30': { state: 'disabled', reason: 'Cierre Fin de Año' }
+        }));
+
+        previewEnv.setFetch(async () => ({
+          status: statusCode,
+          ok: false,
+          headers: { get: () => 'text/html' },
+          text: async () => `<!DOCTYPE html><html>${statusCode}</html>`
+        }));
+
+        // Unauthenticated dashboard call without prior verifyPin must STILL fail closed
+        previewEnv.mod.AdminModule.clearSession();
+        const unauthDash = await previewEnv.mod.AdminModule.loadProtectedAdminData('owner', { keepLoginOpenOnError: true });
+        assert.equal(unauthDash.ok, false);
+        assert.equal(previewEnv.wasPortalOpened(), false);
+
+        // Wrong PIN on static preview rejects with 401 and increments attempt counter
+        previewEnv.mod.SecurityModule.clearLockState();
+        const badPin = await previewEnv.mod.SecurityModule.verifyPin('owner', '0000');
+        assert.equal(badPin.ok, false);
+        assert.equal(badPin.status, 401);
+        assert.equal(badPin.infraError, false);
+        assert.equal(previewEnv.mod.SecurityModule.status().attempts, 1);
+
+        // Owner PIN 2580 succeeds and hydrates local stores into #adminPortalModal
+        const okOwner = await previewEnv.mod.SecurityModule.verifyPin('owner', '2580');
+        assert.equal(okOwner.ok, true);
+        assert.equal(okOwner.role, 'owner');
+        assert.equal(okOwner.source, 'static_preview');
+        assert.equal(previewEnv.mod.SecurityModule.status().attempts, 0);
+
+        previewEnv.resetPortalFlag();
+        const ownerDash = await previewEnv.mod.AdminModule.loadProtectedAdminData('owner', { keepLoginOpenOnError: true });
+        assert.equal(ownerDash.ok, true);
+        assert.equal(ownerDash.role, 'owner');
+        assert.equal(ownerDash.source, 'static_preview');
+        assert.equal(previewEnv.wasPortalOpened(), true);
+        assert.equal(previewEnv.mod.ADMIN_SESSION.role, 'owner');
+        assert.equal(previewEnv.mod.BookingStore.all().some((b) => b.code === 'ARK-PREV0001'), true);
+        assert.equal(previewEnv.mod.AvailabilityManager.get('2026-12-30'), 'disabled');
+
+        // IT PIN 1234 succeeds and hydrates local stores into #adminPortalModal
+        previewEnv.mod.AdminModule.terminateSession();
+        previewEnv.resetPortalFlag();
+        const okIt = await previewEnv.mod.SecurityModule.verifyPin('it', '1234');
+        assert.equal(okIt.ok, true);
+        assert.equal(okIt.role, 'it');
+        assert.equal(okIt.source, 'static_preview');
+
+        const itDash = await previewEnv.mod.AdminModule.loadProtectedAdminData('it', { keepLoginOpenOnError: true });
+        assert.equal(itDash.ok, true);
+        assert.equal(itDash.role, 'it');
+        assert.equal(itDash.source, 'static_preview');
+        assert.equal(previewEnv.wasPortalOpened(), true);
+        assert.equal(previewEnv.mod.ADMIN_SESSION.role, 'it');
       }
 
       // Valid server 200 response clears residual legacy lockout keys
@@ -3093,7 +3163,10 @@ describe('Auth Recovery Suite (Backend, Migration, Session, RBAC, HTTP E2E, Fron
       assert.equal(prod.lsStore.has('admin_lockout_until'), false);
     } finally {
       prod.cleanup();
-      ghOrigin.cleanup();
+      customProd.cleanup();
+      ghPreview.cleanup();
+      cfPreview.cleanup();
+      localPreview.cleanup();
     }
   });
 
