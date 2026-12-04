@@ -5523,40 +5523,40 @@ const AdminModule = {
 
     stripEl.innerHTML = `
       <!-- Metric A: Adelantos SINPE Validados -->
-      <div class="owner-kpi-strip-card bg-[#070510]/90 backdrop-blur-xl border border-emerald-500/25 rounded-2xl p-3.5 sm:p-4 shadow-[0_8px_25px_rgba(0,0,0,0.55)] flex flex-col justify-between">
-        <div class="flex items-center justify-between gap-2 mb-1.5">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Adelantos SINPE Validados</span>
-          <span class="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-mono text-emerald-300">50% Confirmado</span>
+      <div class="owner-kpi-strip-card min-w-0 bg-[#0d0f16] border border-emerald-500/25 rounded-2xl p-3.5 sm:p-4 shadow-[0_8px_24px_rgba(0,0,0,0.55)] flex flex-col justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 min-w-0">
+          <span class="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-300 leading-tight">Adelantos SINPE Validados</span>
+          <span class="px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 text-[10px] font-mono text-emerald-300 whitespace-nowrap shrink-0">50% Confirmado</span>
         </div>
-        <p class="font-mono text-emerald-400 font-bold text-lg sm:text-xl tabular-nums tracking-tight">${formatCRC(validatedAdvance)}</p>
-        <p class="text-[10px] text-slate-400 mt-1">${confirmedCount} reserva(s) con agenda congelada</p>
+        <p class="owner-kpi-strip-value font-mono text-emerald-400 font-bold text-lg sm:text-xl tabular-nums tracking-tight">${formatCRC(validatedAdvance)}</p>
+        <p class="text-[11px] text-slate-400 mt-1 leading-snug">${confirmedCount} reserva(s) con agenda congelada</p>
       </div>
 
       <!-- Metric B: Saldos Por Cobrar en Escena -->
-      <div class="owner-kpi-strip-card bg-[#070510]/90 backdrop-blur-xl border border-cyan-500/25 rounded-2xl p-3.5 sm:p-4 shadow-[0_8px_25px_rgba(0,0,0,0.55)] flex flex-col justify-between">
-        <div class="flex items-center justify-between gap-2 mb-1.5">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300">Saldos Por Cobrar en Escena</span>
-          <span class="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-[10px] font-mono text-cyan-300">Día del Evento</span>
+      <div class="owner-kpi-strip-card min-w-0 bg-[#0d0f16] border border-cyan-500/25 rounded-2xl p-3.5 sm:p-4 shadow-[0_8px_24px_rgba(0,0,0,0.55)] flex flex-col justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 min-w-0">
+          <span class="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-300 leading-tight">Saldos Por Cobrar en Escena</span>
+          <span class="px-2 py-0.5 rounded-md bg-cyan-500/12 border border-cyan-500/30 text-[10px] font-mono text-cyan-300 whitespace-nowrap shrink-0">Día del Evento</span>
         </div>
-        <p class="font-mono text-cyan-300 font-bold text-lg sm:text-xl tabular-nums tracking-tight">${formatCRC(pendingBalances)}</p>
-        <p class="text-[10px] text-slate-400 mt-1">${balanceEventsCount} evento(s) por liquidar 50% restante</p>
+        <p class="owner-kpi-strip-value font-mono text-cyan-300 font-bold text-lg sm:text-xl tabular-nums tracking-tight">${formatCRC(pendingBalances)}</p>
+        <p class="text-[11px] text-slate-400 mt-1 leading-snug">${balanceEventsCount} evento(s) por liquidar 50% restante</p>
       </div>
 
       <!-- Metric C: Pendientes de Aprobación -->
-      <div class="owner-kpi-strip-card bg-[#070510]/90 backdrop-blur-xl border ${pendingApprovalCount > 0 ? "border-amber-500/40" : "border-white/10"} rounded-2xl p-3.5 sm:p-4 shadow-[0_8px_25px_rgba(0,0,0,0.55)] flex flex-col justify-between cursor-pointer transition-all hover:border-amber-400/60"
+      <div class="owner-kpi-strip-card min-w-0 bg-[#0d0f16] border ${pendingApprovalCount > 0 ? "border-amber-400/40" : "border-white/10"} rounded-2xl p-3.5 sm:p-4 shadow-[0_8px_24px_rgba(0,0,0,0.55)] flex flex-col justify-between cursor-pointer transition-all hover:border-amber-400/60"
            onclick="AdminModule.ownerFilter='pendiente'; AdminModule.renderOwnerFilters(); AdminModule.renderOwnerBookings();"
            title="Filtrar reservas pendientes de aprobación">
-        <div class="flex items-center justify-between gap-2 mb-1.5">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 min-w-0">
+          <span class="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-300 flex items-center gap-2 leading-tight">
             ${pulseDot}
             <span>Pendientes de Aprobación</span>
           </span>
-          <span class="px-2 py-0.5 rounded-md ${pendingApprovalCount > 0 ? "bg-amber-500/15 border border-amber-500/40 text-amber-300 animate-pulse" : "bg-emerald-500/10 border border-emerald-500/30 text-emerald-300"} text-[10px] font-mono font-semibold">
+          <span class="px-2 py-0.5 rounded-md ${pendingApprovalCount > 0 ? "bg-amber-500/15 border border-amber-500/40 text-amber-300 animate-pulse" : "bg-emerald-500/12 border border-emerald-500/30 text-emerald-300"} text-[10px] font-mono font-semibold whitespace-nowrap shrink-0">
             ${pendingApprovalCount > 0 ? "Por Validar" : "Al Día"}
           </span>
         </div>
-        <p class="font-mono ${pendingApprovalCount > 0 ? "text-amber-300" : "text-emerald-400"} font-bold text-lg sm:text-xl tabular-nums tracking-tight">${pendingApprovalCount} <span class="text-xs font-normal text-slate-400">${pendingApprovalCount === 1 ? "reserva" : "reservas"}</span></p>
-        <p class="text-[10px] text-slate-400 mt-1">${pendingApprovalCount > 0 ? "Click para revisar depósitos SINPE" : "Sin aprobaciones pendientes"}</p>
+        <p class="owner-kpi-strip-value font-mono ${pendingApprovalCount > 0 ? "text-amber-300" : "text-emerald-400"} font-bold text-lg sm:text-xl tabular-nums tracking-tight">${pendingApprovalCount} <span class="text-xs font-normal text-slate-400">${pendingApprovalCount === 1 ? "reserva" : "reservas"}</span></p>
+        <p class="text-[11px] text-slate-400 mt-1 leading-snug">${pendingApprovalCount > 0 ? "Toca para revisar depósitos SINPE" : "Sin aprobaciones pendientes"}</p>
       </div>
     `;
   },
@@ -6708,12 +6708,12 @@ function buildOwnerStatusWhatsAppMessage(booking) {
 function bookingCard(b) {
   const statusLabel = BOOKING_STATUSES[b.status] || b.status;
   const statusTone = {
-    pendiente: "bg-amber-500/15 text-amber-300 border-amber-500/35",
-    confirmada: "bg-emerald-500/15 text-emerald-300 border-emerald-500/35",
-    cancelada: "bg-rose-500/15 text-rose-300 border-rose-500/35",
-    realizada: "bg-indigo-500/15 text-indigo-300 border-indigo-500/35",
-    disabled: "bg-slate-500/15 text-slate-300 border-slate-500/35"
-  }[b.status] || "bg-slate-500/15 text-slate-300 border-slate-500/35";
+    pendiente: "bg-amber-500/15 text-amber-300 border-amber-400/30",
+    confirmada: "bg-emerald-500/15 text-emerald-300 border-emerald-400/30",
+    cancelada: "bg-rose-500/15 text-rose-300 border-rose-400/30",
+    realizada: "bg-indigo-500/15 text-indigo-300 border-indigo-400/30",
+    disabled: "bg-slate-500/15 text-slate-300 border-slate-400/30"
+  }[b.status] || "bg-slate-500/15 text-slate-300 border-slate-400/30";
 
   const service = CATALOG_SERVICES.find(s => s.id === b.serviceId);
   const setupDisplay = service ? service.setup_display : (b.setupDisplay || "2h antes");
@@ -6730,16 +6730,16 @@ function bookingCard(b) {
   const teardownEndTime = showEndTime ? shiftTime(showEndTime, teardownMins) : null;
 
   const arrivalSpec = arrivalTime
-    ? `<span class="font-mono font-bold text-emerald-300">${arrivalTime}</span> <span class="text-slate-400">(-${setupMins}m · ${sanitizeInput(setupDisplay)})</span>`
-    : `<span class="font-mono text-slate-300">${sanitizeInput(setupDisplay)}</span>`;
+    ? `<span class="font-semibold text-emerald-300">${arrivalTime}</span> <span class="text-slate-400 text-[11px]">(${sanitizeInput(setupDisplay)})</span>`
+    : `<span class="text-slate-200">${sanitizeInput(setupDisplay)}</span>`;
   const teardownSpec = teardownEndTime
-    ? `<span class="font-mono font-bold text-cyan-300">${showEndTime} → ${teardownEndTime}</span> <span class="text-slate-400">(+${teardownMins}m · ${sanitizeInput(teardownDisplay)})</span>`
-    : `<span class="font-mono text-slate-300">${sanitizeInput(teardownDisplay)}</span>`;
+    ? `<span class="font-semibold text-sky-300">${showEndTime}–${teardownEndTime}</span> <span class="text-slate-400 text-[11px]">(${sanitizeInput(teardownDisplay)})</span>`
+    : `<span class="text-slate-200">${sanitizeInput(teardownDisplay)}</span>`;
 
   const gam = isNonGamLocation(b.province, b.canton);
   const gamBadge = gam
-    ? `<span class="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/40 text-amber-300 text-[10px] font-bold whitespace-nowrap">🚚 Fuera GAM · +12% (${formatCRC(b.travelSurcharge || 0)})</span>`
-    : `<span class="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold whitespace-nowrap">📍 GAM · Viáticos ₡0</span>`;
+    ? `<span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/10 text-slate-300 text-xs font-medium whitespace-nowrap tabular-nums">+12% Viáticos (${formatCRC(b.travelSurcharge || 0)})</span>`
+    : `<span class="px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/10 text-slate-300 text-xs font-medium whitespace-nowrap">GAM · Viáticos ₡0</span>`;
 
   const rawPhone = String(b.clientPhone || "");
   const digitsOnly = rawPhone.replace(/\D/g, "");
@@ -6751,143 +6751,139 @@ function bookingCard(b) {
   const waLink = whatsappClientUrl(b, waMessage);
 
   const hasVoucherAttached = Boolean(b.voucherImage || b.hasVoucher);
+  const isPending = b.status === "pendiente";
   const isConfirmedOrDone = b.status === "confirmada" || b.status === "realizada";
   const isCancelled = b.status === "cancelada";
 
   const voucherThumbBadge = b.voucherImage
-    ? `<img src="${b.voucherImage}" alt="Miniatura SINPE" loading="lazy" decoding="async" width="16" height="16" class="w-4 h-4 rounded object-cover border border-purple-400/50 shrink-0">`
-    : `<svg class="w-4 h-4 text-purple-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>`;
+    ? `<img src="${b.voucherImage}" alt="Miniatura SINPE" loading="lazy" decoding="async" width="16" height="16" class="w-4 h-4 rounded object-cover border border-sky-400/50 shrink-0">`
+    : `<svg class="w-4 h-4 text-sky-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>`;
   const voucherMissingWarn = hasVoucherAttached
-    ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-mono">Adjunto</span>`
-    : `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[9px] font-bold">⚠️ Sin adjunto</span>`;
+    ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[10px] font-mono font-semibold leading-none">Adjunto</span>`
+    : `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/35 text-amber-300 text-[10px] font-semibold leading-none">Sin adjunto</span>`;
 
   return `
-  <div class="admin-booking-row rack-data-card bg-[#0b0816]/95 border border-white/10 rounded-2xl p-4 sm:p-5 mb-4 shadow-xl transition-all hover:border-purple-500/35" data-id="${b.code}">
-    <!-- ROW 1: Uniform Header (ARK-XXXXXXXX purple-bordered mono badge, Status Pill, GAM Tag, Date/Time, Previsualizar Prefactura) -->
-    <div class="flex flex-wrap items-center gap-2 pb-3.5 border-b border-white/10">
-      <span class="admin-booking-code font-mono text-xs font-bold text-purple-200 bg-purple-950/50 px-2.5 py-1 rounded-lg border border-purple-500/50 shadow-[0_0_12px_rgba(168,85,247,0.2)]">${sanitizeInput(b.code)}</span>
-      <span class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${statusTone}">${statusLabel}</span>
-      ${gamBadge}
-      <span class="text-xs font-mono font-semibold text-slate-200 flex items-center gap-1.5 bg-white/[0.03] px-2.5 py-1 rounded-lg border border-white/10">
-        <span>📅</span>
-        <span>${formatDisplayDate(b.selectedDate)}${b.selectedTime ? " · " + sanitizeInput(b.selectedTime) : ""}</span>
-      </span>
+  <article class="admin-booking-row admin-booking-card--apple bg-[#0d0f16] border border-white/[0.09] hover:border-white/20 rounded-2xl sm:rounded-3xl p-4 sm:p-6 mb-4 transition-all duration-200 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.75)] ${isPending ? "border-l-[3px] border-l-amber-400/90" : ""}" data-id="${b.code}">
+    <!-- BLOQUE 1: Cabecera Ejecutiva -->
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2 min-w-0">
+        <span class="admin-booking-code px-2.5 py-1 rounded-lg bg-white/[0.06] border border-white/10 text-slate-100 font-mono text-xs font-semibold tabular-nums">${sanitizeInput(b.code)}</span>
+        <span class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${statusTone}">${statusLabel}</span>
+        ${gamBadge}
+        <span class="inline-flex items-center gap-1.5 text-slate-200 text-xs font-medium font-mono tabular-nums px-1">
+          <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+          <span>${formatDisplayDate(b.selectedDate)}${b.selectedTime ? " · " + sanitizeInput(b.selectedTime) : ""}</span>
+        </span>
+      </div>
       <button type="button" data-action="preview-invoice" onclick="openInvoicePreview('${sanitizeInput(b.id || b.code)}')"
-        class="ml-auto rack-preview-btn min-h-[44px] bg-white/[0.04] hover:bg-white/[0.09] border border-white/15 hover:border-purple-400/50 text-slate-100 transition-all active:scale-95 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-2"
+        class="w-full sm:w-auto shrink-0 min-h-[40px] px-3.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.10] border border-white/12 text-slate-100 text-xs font-semibold flex items-center justify-center gap-2 transition-colors active:scale-[0.98] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
         aria-label="Visualizar Pre-Factura de la reserva ${sanitizeInput(b.code)}">
-        <svg class="w-4 h-4 text-purple-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+        <svg class="w-4 h-4 text-slate-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
         <span>Visualizar Pre-Factura</span>
       </button>
     </div>
 
-    <!-- ROW 2: Grid 3 Cols (Col 1: Client & Location | Col 2: Format & Logistics Arrival/Teardown | Col 3: Contact & SINPE) -->
-    <div class="admin-booking-cols grid grid-cols-1 md:grid-cols-3 gap-3.5 my-3.5 py-1">
-      <!-- COL 1: Cliente / Empresa & Ubicación -->
-      <div class="admin-booking-col bg-white/[0.02] border border-white/5 rounded-xl p-3">
-        <p class="text-[10px] font-bold tracking-widest text-slate-400 uppercase mb-1">Cliente / Ubicación</p>
-        <p class="text-sm sm:text-base font-bold text-white tracking-wide leading-snug">${sanitizeInput(b.clientName)}</p>
-        ${b.clientId ? `<p class="text-[11px] text-slate-400 font-mono mt-0.5">ID: ${sanitizeInput(b.clientId)}</p>` : ""}
-        <p class="text-xs text-slate-300 mt-1.5 flex items-center gap-1.5">
-          <span>📍</span>
-          <span class="font-medium">${sanitizeInput(b.canton)}, ${sanitizeInput(b.province)}</span>
-        </p>
-        ${b.address ? `<p class="text-[11px] text-slate-400 mt-0.5 truncate" title="${sanitizeInput(b.address)}">${sanitizeInput(b.address)}</p>` : ""}
+    <!-- BLOQUE 2: Grid Operativo (1 col móvil / 3 cols escritorio) -->
+    <div class="admin-booking-cols grid grid-cols-1 md:grid-cols-3 gap-4 py-4 my-3.5 border-y border-white/[0.08]">
+      <!-- COL 1: Cliente & Ubicación -->
+      <div class="admin-booking-col min-w-0">
+        <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400 mb-1.5">Cliente / Ubicación</p>
+        <p class="text-base sm:text-[17px] font-semibold tracking-tight text-white leading-snug antialiased">${sanitizeInput(b.clientName)}</p>
+        ${b.clientId ? `<p class="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">ID: ${sanitizeInput(b.clientId)}</p>` : ""}
+        <p class="text-xs sm:text-[13px] text-slate-300 mt-1">${sanitizeInput(b.canton)}, ${sanitizeInput(b.province)}</p>
+        ${b.address ? `<p class="text-xs text-slate-400 mt-0.5 leading-relaxed break-words" title="${sanitizeInput(b.address)}">${sanitizeInput(b.address)}</p>` : ""}
       </div>
 
-      <!-- COL 2: Formato & Logística (Hora de Llegada y Desmontaje calculadas) -->
-      <div class="admin-booking-col bg-white/[0.02] border border-white/5 rounded-xl p-3">
-        <p class="text-[10px] font-bold tracking-widest text-slate-400 uppercase mb-1">Formato &amp; Logística</p>
-        <p class="text-sm sm:text-base font-bold text-white leading-snug">
-          ${sanitizeInput(b.serviceName)}<span class="text-purple-300 font-medium text-xs"> · ${sanitizeInput(b.eventType || "Evento")}</span>
-        </p>
-        <p class="text-xs text-slate-300 mt-1.5 flex items-center gap-1.5 flex-wrap">
-          <span>🚚 Llegada:</span> ${arrivalSpec}
-        </p>
-        <p class="text-xs text-slate-300 mt-1 flex items-center gap-1.5 flex-wrap">
-          <span>🔧 Desmontaje:</span> ${teardownSpec}
-        </p>
+      <!-- COL 2: Formato & Logística -->
+      <div class="admin-booking-col min-w-0">
+        <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400 mb-1.5">Formato &amp; Logística</p>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <p class="text-sm sm:text-[15px] font-semibold tracking-tight text-white antialiased">${sanitizeInput(b.serviceName)}</p>
+          <span class="px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/10 text-[11px] font-medium text-slate-300">${sanitizeInput(b.eventType || "Evento")}</span>
+        </div>
+        <div class="flex flex-col gap-1.5 mt-2">
+          <div class="inline-flex flex-wrap items-center gap-1.5 bg-white/[0.035] border border-white/[0.08] rounded-lg px-2.5 py-1 text-xs text-slate-200 font-mono tabular-nums">
+            <span class="font-sans text-[11px] font-medium text-slate-400">Llegada:</span>
+            ${arrivalSpec}
+          </div>
+          <div class="inline-flex flex-wrap items-center gap-1.5 bg-white/[0.035] border border-white/[0.08] rounded-lg px-2.5 py-1 text-xs text-slate-200 font-mono tabular-nums">
+            <span class="font-sans text-[11px] font-medium text-slate-400">Desmontaje:</span>
+            ${teardownSpec}
+          </div>
+        </div>
       </div>
 
-      <!-- COL 3: Contacto (Teléfono 1-Click WhatsApp, Email, Ref SINPE) -->
-      <div class="admin-booking-col bg-white/[0.02] border border-white/5 rounded-xl p-3">
-        <p class="text-[10px] font-bold tracking-widest text-slate-400 uppercase mb-1">Contacto &amp; SINPE</p>
-        <a href="${waLink}" target="_blank" rel="noopener noreferrer"
-           class="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-emerald-400 hover:text-emerald-300 transition-colors group"
-           title="Abrir chat de WhatsApp en 1 clic">
-          <span>📱</span>
-          <span class="underline decoration-emerald-500/40 group-hover:decoration-emerald-300">${sanitizeInput(displayPhone)}</span>
-          <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-sans">1-Click WA ↗</span>
-        </a>
-        <p class="text-xs text-slate-300 mt-1.5 truncate flex items-center gap-1.5" title="${sanitizeInput(b.clientEmail || "S/N")}">
-          <span>✉️</span>
-          <span>${sanitizeInput(b.clientEmail || "S/N")}</span>
-        </p>
-        <p class="text-xs text-slate-300 mt-1 flex items-center gap-1.5">
-          <span>💳</span>
-          <span>Ref. SINPE: <span class="font-bold text-emerald-400 font-mono">${b.sinpeRef ? sanitizeInput(b.sinpeRef) : "S/N"}</span></span>
-        </p>
+      <!-- COL 3: Contacto & SINPE -->
+      <div class="admin-booking-col min-w-0">
+        <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400 mb-1.5">Contacto &amp; SINPE</p>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs sm:text-[13px] font-mono font-semibold text-white tabular-nums">${sanitizeInput(displayPhone)}</span>
+          <a href="${waLink}" target="_blank" rel="noopener noreferrer"
+             class="inline-flex items-center justify-center min-h-[32px] px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-300 text-[11px] font-semibold transition-colors"
+             title="Abrir chat de WhatsApp">
+            WhatsApp ↗
+          </a>
+        </div>
+        <p class="text-xs text-slate-300 truncate mt-1.5" title="${sanitizeInput(b.clientEmail || "S/N")}">${sanitizeInput(b.clientEmail || "S/N")}</p>
+        <p class="text-xs text-slate-400 mt-1">Ref. SINPE: <span class="font-mono font-semibold text-sky-300 tabular-nums">${b.sinpeRef ? sanitizeInput(b.sinpeRef) : "S/N"}</span></p>
       </div>
     </div>
 
-    <!-- ROW 3: Financial Breakdown Table (Gran Total, Adelanto 50%, Saldo Pendiente) -->
-    <div class="admin-booking-fin overflow-hidden rounded-xl border border-white/10 bg-[#05020c]/90">
-      <table class="w-full text-left border-collapse" aria-label="Desglose financiero de la reserva ${sanitizeInput(b.code)}">
-        <thead>
-          <tr class="border-b border-white/10 bg-white/[0.02] text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            <th class="py-2 px-3">Gran Total</th>
-            <th class="py-2 px-3 border-x border-white/10">Adelanto 50%</th>
-            <th class="py-2 px-3">Saldo Pendiente</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr class="divide-x divide-white/10">
-            <td class="py-2.5 px-3 font-mono font-bold text-sm sm:text-base text-white tabular-nums">${formatCRC(b.granTotal)}</td>
-            <td class="py-2.5 px-3 font-mono font-bold text-sm sm:text-base text-emerald-400 tabular-nums">${formatCRC(b.deposit50Amount)}</td>
-            <td class="py-2.5 px-3 font-mono font-bold text-sm sm:text-base text-amber-300 tabular-nums">${formatCRC(b.remainingBalance)}</td>
-          </tr>
-        </tbody>
-      </table>
+    <!-- BLOQUE 3: Resumen Financiero de Alto Contraste -->
+    <div class="admin-booking-fin grid grid-cols-1 sm:grid-cols-3 gap-2.5" aria-label="Desglose financiero de la reserva ${sanitizeInput(b.code)}">
+      <div class="bg-[#08090e] border border-white/[0.07] rounded-xl px-3.5 py-2.5 flex sm:flex-col items-center sm:items-start justify-between gap-1">
+        <span class="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">Gran Total</span>
+        <span class="text-white font-mono font-bold text-base sm:text-lg tabular-nums">${formatCRC(b.granTotal)}</span>
+      </div>
+      <div class="bg-[#08090e] border border-white/[0.07] rounded-xl px-3.5 py-2.5 flex sm:flex-col items-center sm:items-start justify-between gap-1">
+        <span class="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">Adelanto 50%</span>
+        <span class="text-emerald-400 font-mono font-bold text-base sm:text-lg tabular-nums">${formatCRC(b.deposit50Amount)}</span>
+      </div>
+      <div class="bg-[#08090e] border border-white/[0.07] rounded-xl px-3.5 py-2.5 flex sm:flex-col items-center sm:items-start justify-between gap-1">
+        <span class="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">Saldo Pendiente</span>
+        <span class="text-amber-300 font-mono font-bold text-base sm:text-lg tabular-nums">${formatCRC(b.remainingBalance)}</span>
+      </div>
     </div>
 
-    <!-- ROW 4: Compact Owner Action Toolbar -->
-    <div class="owner-action-toolbar flex flex-wrap items-center gap-2 mt-3.5 pt-3 border-t border-white/10" role="toolbar" aria-label="Acciones de reserva ${sanitizeInput(b.code)}">
+    <!-- BLOQUE 4: Barra de Acciones Táctiles Apple HIG -->
+    <div class="owner-action-toolbar owner-action-toolbar--apple grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5 mt-4 pt-3.5 border-t border-white/[0.08]" role="toolbar" aria-label="Acciones de reserva ${sanitizeInput(b.code)}">
       <!-- 1. Validar Depósito SINPE (50%) -->
       <button type="button" data-action="confirm" ${isConfirmedOrDone ? "disabled" : ""}
-        class="glass-3d-btn glass-3d-success min-h-[44px] bg-white/[0.04] hover:bg-white/[0.09] border border-white/15 hover:border-emerald-400/50 active:scale-95 transition-all rounded-xl px-4 py-2.5 font-semibold text-xs sm:text-sm inline-flex items-center gap-2 shadow-[0_4px_15px_rgba(0,0,0,0.2)] ${isConfirmedOrDone ? "opacity-60 cursor-default" : ""}">
-        <span>✅</span>
+        class="col-span-2 sm:col-span-1 min-h-[46px] sm:min-h-[42px] px-4 py-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-semibold text-xs sm:text-sm inline-flex items-center justify-center gap-2 transition-colors active:scale-[0.98] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] ${isConfirmedOrDone ? "opacity-60 cursor-default" : ""}">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
         <span>${isConfirmedOrDone ? "Depósito SINPE Validado (50%)" : "Validar Depósito SINPE (50%)"}</span>
       </button>
 
       <!-- 2. Rechazar / Cancelar -->
       <button type="button" data-action="cancel" ${isCancelled ? "disabled" : ""}
-        class="glass-3d-btn glass-3d-danger min-h-[44px] px-4 py-2.5 text-xs sm:text-sm inline-flex items-center gap-2 ${isCancelled ? "opacity-50 cursor-default" : ""}">
-        <span>❌</span>
+        class="min-h-[44px] sm:min-h-[42px] px-3 py-2 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-400/30 text-rose-200 font-medium text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] ${isCancelled ? "opacity-50 cursor-default" : ""}">
+        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         <span>Rechazar / Cancelar</span>
       </button>
 
       <!-- 3. Reprogramar -->
       <button type="button" data-action="reschedule"
-        class="glass-3d-btn glass-3d-info min-h-[44px] px-4 py-2.5 text-xs sm:text-sm inline-flex items-center gap-2">
-        <span>📅</span>
+        class="min-h-[44px] sm:min-h-[42px] px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.10] border border-white/12 text-slate-200 font-medium text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]">
+        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
         <span>Reprogramar</span>
       </button>
 
       <!-- 4. Comprobante SINPE -->
       <button type="button" data-action="view"
-        class="min-h-[44px] bg-white/[0.04] hover:bg-white/[0.09] border border-white/15 hover:border-purple-400/45 text-slate-100 active:scale-95 transition-all rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold inline-flex items-center gap-2">
+        class="min-h-[44px] sm:min-h-[42px] px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 font-medium text-xs sm:text-sm inline-flex flex-wrap items-center justify-center gap-1.5 transition-colors active:scale-[0.98] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]">
         ${voucherThumbBadge}
         <span>Comprobante SINPE</span>
         ${voucherMissingWarn}
       </button>
 
-      <!-- 5. WhatsApp Compact Button -->
+      <!-- 5. WhatsApp -->
       <button type="button" data-action="whatsapp"
-        class="glass-3d-btn glass-3d-success min-h-[44px] px-4 py-2.5 text-xs sm:text-sm inline-flex items-center gap-2 ml-auto">
-        <span>💬</span>
+        class="min-h-[44px] sm:min-h-[42px] px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-emerald-500/15 border border-white/12 hover:border-emerald-400/35 text-slate-100 font-medium text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 sm:ml-auto transition-colors active:scale-[0.98] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]">
+        <svg class="w-3.5 h-3.5 shrink-0 fill-current text-emerald-400" viewBox="0 0 24 24" aria-hidden="true"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981z"/></svg>
         <span>WhatsApp</span>
       </button>
     </div>
-  </div>`;
+  </article>`;
 }
 
 function whatsappClientUrl(booking, message) {
